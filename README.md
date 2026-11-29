@@ -1,12 +1,12 @@
 # Mancer Mouse Linux Controller (`04d9:a09e`)
 
-Controlador Linux para a iluminação do Mancer Lead C1 RGB (`MCR-LDC1-RGB01`). O protocolo de gravação foi capturado do configurador oficial: cinco modos podem ser aplicados pelo terminal.
+Controlador Linux para o Mancer Lead C1 RGB (`MCR-LDC1-RGB01`). O protocolo de gravação foi capturado do configurador oficial, e o terminal envia os relatórios dos cinco modos conhecidos.
 
 ## Progresso do projeto
 
-**Progresso geral: 81%** (81,25% pela soma ponderada, arredondado).
+**Progresso geral: 74%** (73,75% pela soma ponderada, arredondado).
 
-`████████████████▏░░░` 81%
+`██████████████▊░░░░░` 74%
 
 O total é calculado pela contribuição de cada etapa: peso no projeto × percentual concluído. Assim, os avanços menores atualizam a barra geral.
 
@@ -15,11 +15,11 @@ O total é calculado pela contribuição de cada etapa: peso no projeto × perce
 | Identificação do mouse, interfaces HID e diagnóstico | 15% | 100% | 15 pp |
 | Captura do configurador oficial e decodificação dos relatórios | 25% | 100% | 25 pp |
 | Controlador Linux para os cinco modos de iluminação | 25% | 100% | 25 pp |
-| Replay no mouse físico | 15% | 75% | 11,25 pp |
+| Replay no mouse físico | 15% | 25% | 3,75 pp |
 | Investigação de RGB personalizado e escala dos sliders | 10% | 50% | 5 pp |
 | DPI, macros e polling rate | 10% | 0% | 0 pp |
 
-O mouse aceitou os relatórios de Neon e Standard; o último teste físico deixou o efeito Neon aplicado. Ainda falta confirmação visual independente. Nos configuradores Mancer e EvoFox, cores diferentes alteraram o perfil local, mas não os blocos HID capturados. Até agora, não há evidência de que o Lead C1 aceite RGB personalizado; os detalhes e limites estão em [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
+O Linux aceita os envios de `Off`, `Neon` e `Standard`, mas o LED do mouse permaneceu vermelho após o teste Neon. Enviei também `Off` e um perfil Wave alternativo; a iluminação ainda precisa ser observada. A barra agora separa o envio HID da confirmação física. Os detalhes e limites estão em [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
 
 ## Modos disponíveis
 

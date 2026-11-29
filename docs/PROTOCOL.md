@@ -60,7 +60,7 @@ Por fim, capturei a versão oficial do configurador EvoFox Ghost Air, que també
 
 ## O que foi validado
 
-O script reproduz a sequência oficial com os tamanhos corretos e encontra os dois nós HID pelo dispositivo. No mouse conectado, `Off`, `Neon` e `Standard` foram enviados em testes; cada chamada `HIDIOCSFEATURE` retornou o comprimento esperado. O último teste restaurou `Standard`. Isso confirma que o kernel aceitou os relatórios, mas não substitui a confirmação visual da iluminação: não houve leitura de resposta nem captura independente do LED.
+O script encontra os dois nós HID e envia os relatórios com os comprimentos capturados. No mouse conectado, `Off`, `Neon` e `Standard` retornaram o comprimento esperado em `HIDIOCSFEATURE`, mas o usuário informou que a luz permaneceu vermelha após Neon. Em seguida, enviei `Off` e um perfil Wave capturado do software EvoFox, preservando o bloco de botões Mancer; esses dois envios ainda aguardam confirmação visual. O retorno bem-sucedido do `ioctl` comprova o transporte USB, não que o controlador tenha mudado os LEDs.
 
 O GET ainda retorna `EPIPE` nesta máquina. Essa consulta não é necessária para reproduzir os SET capturados. O código antigo de cifra V11 e os opcodes curtos `0x09`–`0x0C` foram removidos do caminho de escrita: não aparecem como protocolo confirmado nas capturas.
 
