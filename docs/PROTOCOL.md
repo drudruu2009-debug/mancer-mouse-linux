@@ -56,11 +56,25 @@ O resultado combina com a documentação do Lead C1, que lista cinco modos RGB e
 
 Também comparei o pacote oficial do 2E MG315, cujo software declara o mesmo VID/PID `04D9:A09E` e sensor 3327. O `MouseDriver.exe`, `HIDAPI.dll`, `hiddll.dll`, `DuiLib.dll` e `Data.ini` têm hashes idênticos aos arquivos do pacote Mancer analisado. A página oficial do MG315 oferece esse software v1.0 para download: [2E MG315](https://2egaming.com/product/2e-gaming-mouse-mg315-black/). Isso confirma que os dois instaladores usam o mesmo configurador OEM; não é uma implementação alternativa de comandos RGB.
 
-Por fim, capturei a versão oficial do configurador EvoFox Ghost Air, que também declara `04D9:A09E` e usa uma variante diferente do executável. No modo Neon, mudar a paleta de `208, 44, 44` para `173, 78, 78` deixou os blocos HID 4 e 5 idênticos. O modo Wave usa outro prefixo de seleção (`01 AA 04 FD 06 00 01 03`), enquanto Neon usa `01 AA 05 FF 06 00 01 03`; essa captura foi feita com a DLL substituta e não foi reproduzida no mouse físico. A página oficial descreve o software como controlador de iluminação: [EvoFox Ghost Air](https://support.amkette.com/software/ghost-air-software/). Esse caminho não revelou bytes de RGB personalizado e continua fora do controlador.
+Por fim, capturei a versão oficial do configurador EvoFox Ghost Air, que também declara `04D9:A09E` e usa uma variante diferente do executável. No modo Neon, mudar a paleta de `208, 44, 44` para `173, 78, 78` deixou os blocos HID 4 e 5 idênticos. O modo Wave usa o prefixo `01 AA 04 FD 06 00 01 03` e um bloco 4 próprio. A captura foi feita com a DLL substituta. A página oficial descreve o software como controlador de iluminação: [EvoFox Ghost Air](https://support.amkette.com/software/ghost-air-software/).
+
+## Perfil Wave reproduzido
+
+Após a captura, enviei ao Lead C1 a sequência Wave do EvoFox, mantendo o bloco 5 (mapeamento de botões) capturado do Mancer:
+
+| Etapa | Interface | Comprimento | Conteúdo |
+|---|---|---:|---|
+| Seleção do perfil | 1 | 8 | `01 AA 04 FD 06 00 01 03` |
+| Seleção do bloco 4 | 1 | 8 | `01 AA 00 00 00 04 00 00` |
+| Perfil Wave | 0 | 65 | `WAVE_PROFILE_BLOCK_4` em `mancer_ctl.py` |
+| Seleção do bloco 5 | 1 | 8 | `01 AA 00 00 00 05 00 00` |
+| Mapeamento de botões | 0 | 65 | `PROFILE_BLOCK_5` do Mancer |
+
+O resultado visual confirmou o efeito Wave nesta unidade; isso não confirma RGB personalizado nem os outros modos do Mancer. O comando correspondente é `./mancer_ctl.py --effect wave`.
 
 ## O que foi validado
 
-O script encontra os dois nós HID e envia os relatórios com os comprimentos capturados. No mouse conectado, `Off`, `Neon` e `Standard` retornaram o comprimento esperado em `HIDIOCSFEATURE`, mas o usuário informou que a luz permaneceu vermelha após Neon. Em seguida, enviei `Off` e um perfil Wave capturado do software EvoFox, preservando o bloco de botões Mancer; esses dois envios ainda aguardam confirmação visual. O retorno bem-sucedido do `ioctl` comprova o transporte USB, não que o controlador tenha mudado os LEDs.
+O script encontra os dois nós HID e envia os relatórios com os comprimentos capturados. No mouse conectado, `Off`, `Neon` e `Standard` retornaram o comprimento esperado em `HIDIOCSFEATURE`, mas a luz permaneceu vermelha. O perfil Wave alternativo foi confirmado visualmente pelo usuário. O retorno bem-sucedido do `ioctl` comprova o transporte USB; a confirmação visual do usuário é a evidência de que este perfil alterou a iluminação.
 
 O GET ainda retorna `EPIPE` nesta máquina. Essa consulta não é necessária para reproduzir os SET capturados. O código antigo de cifra V11 e os opcodes curtos `0x09`–`0x0C` foram removidos do caminho de escrita: não aparecem como protocolo confirmado nas capturas.
 
@@ -74,14 +88,15 @@ O GET ainda retorna `EPIPE` nesta máquina. Essa consulta não é necessária pa
 ./mancer_ctl.py --effect breathing-dpi
 ./mancer_ctl.py --effect cycle-breathing
 ./mancer_ctl.py --effect neon
+./mancer_ctl.py --effect wave
 ```
 
-Os comandos de efeito gravam o perfil completo porque o aplicativo oficial envia as sete chamadas em conjunto. Se o usuário sem privilégios não puder abrir os nós, aplique as regras udev incluídas no repositório e reconecte o mouse.
+Os cinco comandos de efeito Mancer gravam o perfil completo porque o aplicativo oficial envia as sete chamadas em conjunto. O perfil Wave usa a sequência alternativa de cinco chamadas documentada acima. Se o usuário sem privilégios não puder abrir os nós, aplique as regras udev incluídas no repositório e reconecte o mouse.
 
 ## Lacunas restantes
 
 - Codificação dos controles de cor personalizados.
 - Escala completa dos sliders de intensidade/pulsação.
 - Semântica dos demais bytes do perfil e associação exata a opções avançadas.
-- Confirmação visual independente e leitura de retorno do dispositivo.
+- Leitura de retorno do dispositivo e confirmação visual dos outros efeitos.
 - DPI, polling rate, macros e gravação de firmware não foram capturados nem implementados.

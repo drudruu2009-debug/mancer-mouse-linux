@@ -1,12 +1,12 @@
 # Mancer Mouse Linux Controller (`04d9:a09e`)
 
-Controlador Linux para o Mancer Lead C1 RGB (`MCR-LDC1-RGB01`). O protocolo de gravação foi capturado do configurador oficial, e o terminal envia os relatórios dos cinco modos conhecidos.
+Controlador Linux para o Mancer Lead C1 RGB (`MCR-LDC1-RGB01`). O projeto reproduz os cinco modos capturados do configurador Mancer e inclui um perfil Wave de outro configurador OEM que teve resultado visual confirmado neste mouse.
 
 ## Progresso do projeto
 
-**Progresso geral: 74%** (73,75% pela soma ponderada, arredondado).
+**Progresso geral: 81%** (81,25% pela soma ponderada, arredondado).
 
-`██████████████▊░░░░░` 74%
+`████████████████▎░░░` 81%
 
 O total é calculado pela contribuição de cada etapa: peso no projeto × percentual concluído. Assim, os avanços menores atualizam a barra geral.
 
@@ -15,11 +15,11 @@ O total é calculado pela contribuição de cada etapa: peso no projeto × perce
 | Identificação do mouse, interfaces HID e diagnóstico | 15% | 100% | 15 pp |
 | Captura do configurador oficial e decodificação dos relatórios | 25% | 100% | 25 pp |
 | Controlador Linux para os cinco modos de iluminação | 25% | 100% | 25 pp |
-| Replay no mouse físico | 15% | 25% | 3,75 pp |
+| Replay no mouse físico | 15% | 75% | 11,25 pp |
 | Investigação de RGB personalizado e escala dos sliders | 10% | 50% | 5 pp |
 | DPI, macros e polling rate | 10% | 0% | 0 pp |
 
-O Linux aceita os envios de `Off`, `Neon` e `Standard`, mas o LED do mouse permaneceu vermelho após o teste Neon. Enviei também `Off` e um perfil Wave alternativo; a iluminação ainda precisa ser observada. A barra agora separa o envio HID da confirmação física. Os detalhes e limites estão em [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
+O perfil `Wave` mudou a iluminação em um teste físico do Lead C1. Os modos Mancer `Off`, `Neon` e `Standard` ainda não alteraram o LED, que permanecia vermelho após esses testes. Por isso, o replay físico está em 75%: um efeito está confirmado, mas os demais e outras variantes ainda precisam de validação. Os detalhes e limites estão em [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
 
 ## Modos disponíveis
 
@@ -29,9 +29,10 @@ O Linux aceita os envios de `Off`, `Neon` e `Standard`, mas o LED do mouse perma
 ./mancer_ctl.py --effect breathing-dpi
 ./mancer_ctl.py --effect cycle-breathing
 ./mancer_ctl.py --effect neon
+./mancer_ctl.py --effect wave
 ```
 
-Cada chamada envia ao mouse os sete relatórios usados pelo botão Apply do programa oficial. A implementação usa os dois relatórios Feature: o de 8 bytes na interface 1 e o de 65 bytes na interface 0.
+Os cinco modos Mancer enviam os sete relatórios usados pelo botão Apply do programa oficial. `wave` envia cinco relatórios capturados do EvoFox Ghost Air, com o bloco de botões Mancer preservado. A implementação usa os dois relatórios Feature: o de 8 bytes na interface 1 e o de 65 bytes na interface 0.
 
 ## Requisitos e permissões
 
@@ -59,7 +60,7 @@ O GET pode retornar `EPIPE` neste dispositivo; os modos de iluminação usam a s
 
 ## Estado da engenharia reversa
 
-A captura mostrou os bytes reais enviados pelo configurador para Off, Standard, Breathing DPI, Cycle Breathing e Neon. Esses modos foram reproduzidos por `hidraw`, e o kernel aceitou todos os relatórios com os comprimentos esperados. A documentação do protocolo e os limites conhecidos estão em [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
+A captura mostrou os bytes reais enviados pelo configurador para Off, Standard, Breathing DPI, Cycle Breathing e Neon. O perfil Wave do configurador EvoFox também foi confirmado visualmente no mouse pelo usuário. A documentação do protocolo e os limites conhecidos estão em [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
 
 Os controles de RGB personalizado e a escala completa dos sliders seguem sem protocolo confirmado. DPI, macros e polling rate também não foram decodificados. O controlador não usa a hipótese antiga da cifra V11.
 

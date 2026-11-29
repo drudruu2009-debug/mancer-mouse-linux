@@ -46,6 +46,16 @@ PROFILE_BLOCK_5 = bytes.fromhex(
     "e0 07 e3 08 e3 09 e3 3d e2 00 00"
 )
 
+# The EvoFox Ghost Air Wave profile uses a different selector and profile
+# block. This hybrid keeps the Mancer button map (block 5) unchanged.
+WAVE_PREFIX = bytes.fromhex("01 aa 04 fd 06 00 01 03")
+WAVE_PROFILE_BLOCK_4 = bytes.fromhex(
+    "00 d0 02 0a 0a 19 19 07 02 fa 03 02 03 02 3c 09 09 0a "
+    "e2 19 19 01 1e e0 01 09 12 24 37 4a 4a 91 8c f0 00 f1 00 "
+    "f2 00 f4 00 f3 00 05 03 09 03 09 03 03 03 04 03 00 00 00 "
+    "00 00 00 00 00 e8 00 e9 00"
+)
+
 # Values observed in the official app's 64-byte profile block 4, at offsets
 # 10..12 (the ioctl buffer includes its leading zero byte).
 EFFECT_FIELDS = {
@@ -161,11 +171,19 @@ def apply_effect(nodes, effect):
     if not control or not profile:
         raise RuntimeError("interfaces HID de controle/perfil não foram encontradas")
 
-    block4 = bytearray(PROFILE_BLOCK_4)
-    block4[11:14] = bytes(EFFECT_FIELDS[effect])
     fd_control = os.open(control, os.O_RDWR | os.O_NONBLOCK)
     fd_profile = os.open(profile, os.O_RDWR | os.O_NONBLOCK)
     try:
+        if effect == "wave":
+            _set_feature(fd_control, WAVE_PREFIX)
+            _set_feature(fd_control, bytes.fromhex("01 aa 00 00 00 04 00 00"))
+            _set_feature(fd_profile, WAVE_PROFILE_BLOCK_4)
+            _set_feature(fd_control, bytes.fromhex("01 aa 00 00 00 05 00 00"))
+            _set_feature(fd_profile, PROFILE_BLOCK_5)
+            return
+
+        block4 = bytearray(PROFILE_BLOCK_4)
+        block4[11:14] = bytes(EFFECT_FIELDS[effect])
         _set_feature(fd_control, REPORT_PREFIX)
         _set_feature(fd_control, REPORT_START)
         _set_feature(fd_profile, PROFILE_INIT)
@@ -182,7 +200,11 @@ def main():
     parser = argparse.ArgumentParser(description="Controlador de iluminação do Mancer Lead C1 (04d9:a09e)")
     parser.add_argument("--describe", action="store_true", help="Mostra os relatórios HID disponíveis")
     parser.add_argument("--probe", action="store_true", help="Tenta as consultas GET observadas no app oficial")
-    parser.add_argument("--effect", choices=EFFECT_FIELDS, help="Aplica modo de iluminação capturado do app oficial")
+    parser.add_argument(
+        "--effect",
+        choices=(*EFFECT_FIELDS, "wave"),
+        help="Aplica modo capturado do configurador Mancer ou perfil Wave do EvoFox",
+    )
     args = parser.parse_args()
     if not (args.describe or args.probe or args.effect):
         parser.error("informe --describe, --probe ou --effect")
@@ -201,7 +223,7 @@ def main():
         except (OSError, RuntimeError) as exc:
             print(f"ERRO ao aplicar {args.effect}: {exc}", file=sys.stderr)
             return 2
-        print(f"Modo '{args.effect}' enviado usando a sequência capturada do aplicativo oficial.")
+        print(f"Modo '{args.effect}' enviado usando a sequência capturada do configurador correspondente.")
     return 0
 
 
