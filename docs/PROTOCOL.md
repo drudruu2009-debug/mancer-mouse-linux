@@ -1,26 +1,81 @@
-# Protocol Reverse Engineering: Holtek / E-Signal 04d9:a09e
+# Protocolo HID observado: Mancer Lead C1 (`04d9:a09e`)
 
-This document outlines the protocol reverse engineering findings for gaming mice using VID `0x04D9` and PID `0xA09E`.
+## Como a captura foi feita
 
-## USB Interfaces & Endpoints
+O configurador oficial do pacote `MCR-LDC1-RGB01` foi executado em uma cópia isolada. Uma DLL substituta registrou os buffers entregues a `SetHIDFeature` e `SetHIDFeature_1` e respondeu ao aplicativo sem encaminhar os relatórios ao mouse. Assim foi possível mudar os modos na interface e registrar os dados sem alterar o dispositivo durante a captura.
 
-The mouse exposes multiple USB HID interfaces:
-1. **Interface 0 (`hidrawX`):** Standard mouse input endpoint (X/Y relative movements, standard buttons, wheel).
-2. **Interface 1 (`hidrawY`):** Vendor-specific configuration interface for DPI stages, RGB lighting, macro bindings, and polling rate.
+Os wrappers originais chamam `HidD_SetFeature` com o ponteiro e o tamanho recebidos. Não há transformação criptográfica nesses wrappers. Os arquivos analisados têm estes hashes SHA-256:
 
-## Handshake & Cipher Authentication
+| Arquivo | SHA-256 |
+|---|---|
+| `MouseDriver.exe` | `11eea4928d71222404d717d5371ecd943c4da17050e4dffe80ebcf6342149666` |
+| `HIDAPI.dll` | `06592fb803fcbfc22727bef73c057224a73e0e0aa21f13c4cb07476c1269a985` |
+| `hiddll.dll` | `f367a117e6c0497399182e79a790cc099af03775081145b9f3a9605d2bb526fd` |
 
-Configuration changes sent via Feature Reports on Interface 1 require a handshake packet authenticated with a vendor cipher.
+O pacote ZIP usado tem SHA-256 `767f14a7996b64be673d7e19e784f6591dc7d46f6865f8a195b5398cac8be0bb`. O executável e as DLLs coincidem com os binários analisados anteriormente.
 
-### Holtek EncodeSecrecy_V11
-- Key structure: 7-byte secret derived from ASCII `"oNgtEng"` with nibble swapping:
-  ```python
-  KEY_V11 = [0xF6, 0xE4, 0x76, 0x47, 0x54, 0xE6, 0x76]
-  ```
-- Handshake packet sent using `HIDIOCSFEATURE` on Report ID `0x01`.
-- The controller validates the sequence before allowing configuration writes (payload commands for LED, brightness, DPI).
+## Interfaces e relatórios
 
-### Communication via ioctl
-Commands are communicated directly to the kernel `hidraw` device node using standard Linux ioctls:
-- `HIDIOCSFEATURE`: Send configuration packet
-- `HIDIOCGFEATURE`: Read current state / verify negotiation
+- Interface 0: relatório Feature vendor-specific sem Report ID, 64 bytes de payload. O buffer `hidraw` começa por `00`, total de 65 bytes.
+- Interface 1: Feature Report com ID `01` e 7 bytes de payload, total de 8 bytes no buffer `hidraw`.
+- Nos testes deste computador, `input0` mapeou para `/dev/hidraw0` e `input1` para `/dev/hidraw1`. O script encontra as interfaces pelo VID/PID e pelo caminho do input, sem depender desses números.
+
+## Sequência de gravação observada
+
+Cada clique em Apply gerou sete chamadas SET, sempre nesta ordem:
+
+| Etapa | Interface | Comprimento | Bytes |
+|---|---|---:|---|
+| Preparação | 1 | 8 | `01 AA CC EE DD 00 01 03` |
+| Preparação | 1 | 8 | `01 AA CC EE DD 02 00 00` |
+| Perfil inicial | 0 | 65 | `00 00 03 05 F0 81 F0` seguido por 58 bytes `00` |
+| Seleção do bloco 4 | 1 | 8 | `01 AA CC EE DD 04 00 00` |
+| Dados do bloco 4 | 0 | 65 | Tabela do perfil; modo nos índices 11–13 do buffer completo |
+| Seleção do bloco 5 | 1 | 8 | `01 AA CC EE DD 05 00 00` |
+| Dados do bloco 5 | 0 | 65 | Tabela capturada, igual nos cinco modos testados |
+
+O Report ID inicial dos blocos 4 e 5 é `00`. As tabelas completas usadas pelo controlador estão em `mancer_ctl.py`. O programa preserva os bytes observados e troca apenas os três bytes do modo no bloco 4.
+
+## Modos vistos no aplicativo
+
+Os bytes abaixo são os valores observados nos índices 11–13 do buffer de 65 bytes do bloco 4. O nome vem da opção selecionada na interface oficial.
+
+| Opção | Bytes |
+|---|---|
+| Off | `00 00 00` |
+| Standard | `01 FF 02` |
+| Breathing DPI | `02 01 02` |
+| Cycle Breathing | `02 01 03` |
+| Neon | `03 10 00` |
+
+No slider Neon, a posição máxima mudou o segundo byte de `10` para `01`. Ainda não mapeamos a escala completa, então ela não é exposta como parâmetro.
+
+O pacote também traz controles RGB e opções de cor fixa/cíclica que ficam ocultos no layout padrão deste modelo. Na cópia instrumentada, os controles RGB foram exibidos e o valor `12, 34, 56` foi salvo no arquivo local de perfil. Ao aplicar Standard e Neon, porém, os blocos HID capturados mantiveram os mesmos dados de cor. A gravação no arquivo local não revela como uma cor personalizada chegaria ao mouse; por isso, RGB personalizado continua fora do controlador.
+
+## O que foi validado
+
+O script reproduz a sequência oficial com os tamanhos corretos e encontra os dois nós HID pelo dispositivo. A sequência `Off` foi enviada ao mouse físico; depois, cada chamada `HIDIOCSFEATURE` retornou o comprimento esperado. Um replay anterior usou `Standard` e também retornou os comprimentos esperados. Isso confirma que o kernel aceitou os relatórios. Não houve leitura de resposta nem confirmação visual independente da iluminação.
+
+O GET ainda retorna `EPIPE` nesta máquina. Essa consulta não é necessária para reproduzir os SET capturados. O código antigo de cifra V11 e os opcodes curtos `0x09`–`0x0C` foram removidos do caminho de escrita: não aparecem como protocolo confirmado nas capturas.
+
+## Uso
+
+```bash
+./mancer_ctl.py --describe
+./mancer_ctl.py --probe
+./mancer_ctl.py --effect standard
+./mancer_ctl.py --effect off
+./mancer_ctl.py --effect breathing-dpi
+./mancer_ctl.py --effect cycle-breathing
+./mancer_ctl.py --effect neon
+```
+
+Os comandos de efeito gravam o perfil completo porque o aplicativo oficial envia as sete chamadas em conjunto. Se o usuário sem privilégios não puder abrir os nós, aplique as regras udev incluídas no repositório e reconecte o mouse.
+
+## Lacunas restantes
+
+- Codificação dos controles de cor personalizados.
+- Escala completa dos sliders de intensidade/pulsação.
+- Semântica dos demais bytes do perfil e associação exata a opções avançadas.
+- Confirmação visual independente e leitura de retorno do dispositivo.
+- DPI, polling rate, macros e gravação de firmware não foram capturados nem implementados.

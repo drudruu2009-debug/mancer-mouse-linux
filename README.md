@@ -1,72 +1,68 @@
 # Mancer Mouse Linux Controller (`04d9:a09e`)
 
-> [!CAUTION]
-> **Status: Protótipo / Engenharia Reversa em Aberto (Comandos Físicos Pendentes)**  
-> O script atual conecta aos nós `/dev/hidraw`, mas **os comandos de LED/DPI ainda não surtem efeito físico no hardware**.  
-> **Motivo técnico:** O firmware do mouse (`04d9:a09e`) descarta pacotes com a cifra genérica `EncodeSecrecy_V11` ("oNgtEng"). É necessário concluir a extração da cifra e opcodes reais a partir do driver oficial (`MouseDriver.bin` / `hiddll.dll`).
+Controlador Linux para a iluminação do Mancer Lead C1 RGB (`MCR-LDC1-RGB01`). O protocolo de gravação foi capturado do configurador oficial: cinco modos podem ser aplicados pelo terminal.
 
----
+## Progresso do projeto
 
-## 🎮 Modelos Alvo
+**Progresso geral: 79%** (78,75% pela soma ponderada, arredondado).
 
-- **Mouse:** Mancer Lead C1 RGB (`MCR-LDC1-RGB01`) e periféricos OEM equivalentes (chipset Holtek / E-Signal `04d9:a09e`).
+`████████████████░░░░` 79%
 
----
+O total é calculado pela contribuição de cada etapa: peso no projeto × percentual concluído. Assim, os avanços menores atualizam a barra geral.
 
-## 🚦 Status de Desenvolvimento
+| Etapa | Peso | Concluído | Soma no total |
+|---|---:|---:|---:|
+| Identificação do mouse, interfaces HID e diagnóstico | 15% | 100% | 15 pp |
+| Captura do configurador oficial e decodificação dos relatórios | 25% | 100% | 25 pp |
+| Controlador Linux para os cinco modos de iluminação | 25% | 100% | 25 pp |
+| Replay no mouse físico | 15% | 75% | 11,25 pp |
+| RGB personalizado e escala dos sliders | 10% | 25% | 2,5 pp |
+| DPI, macros e polling rate | 10% | 0% | 0 pp |
 
-| Recurso | Status | Observação |
-|---|---|---|
-| **Detecção de Dispositivo (`hidraw`)** | ✅ Funcionando | Mapeia corretamente `/dev/hidraw0` e `/dev/hidraw1` |
-| **Regras udev (Execução sem root)** | ✅ Funcionando | Permissões liberadas para usuários comuns |
-| **Handshake & Cifra Holtek Real** | ❌ Não validado | O mouse descarta pacotes da cifra atual `V11` |
-| **Controle de Iluminação RGB** | ⏳ Bloqueado pela cifra | O comando é aceito pelo kernel, mas ignorado pelo firmware |
-| **Configuração de DPI** | ⏳ Bloqueado pela cifra | Aguarda mapeamento dos opcodes do driver oficial |
-| **Polling Rate & Macros** | ⏳ Planejado | Análise estática do binário em andamento |
+O replay dos cinco modos foi aceito pelo `ioctl`; falta uma confirmação visual independente. O perfil local também guardou um valor RGB de teste, mas ainda não encontramos os bytes que levariam essa cor ao mouse. Os critérios e as lacunas estão detalhados em [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
 
----
+## Modos disponíveis
 
-## 🛠️ Passo a Passo de Instalação (Para Desenvolvedores / Testadores)
-
-### 1. Clonar o repositório
 ```bash
-git clone https://github.com/drudruu2009-debug/mancer-mouse-linux.git
-cd mancer-mouse-linux
+./mancer_ctl.py --effect off
+./mancer_ctl.py --effect standard
+./mancer_ctl.py --effect breathing-dpi
+./mancer_ctl.py --effect cycle-breathing
+./mancer_ctl.py --effect neon
 ```
 
----
+Cada chamada envia ao mouse os sete relatórios usados pelo botão Apply do programa oficial. A implementação usa os dois relatórios Feature: o de 8 bytes na interface 1 e o de 65 bytes na interface 0.
 
-### 2. Configurar permissões de acesso ao hardware (`udev`)
-No Linux, dispositivos de entrada em baixo nível exigem permissão. Para rodar sem precisar de `sudo`:
+## Requisitos e permissões
+
+É necessário Python 3 e acesso de escrita aos nós `/dev/hidraw` do mouse. Para configurar as permissões udev:
 
 ```bash
 sudo cp udev/99-mancer-mouse.rules /etc/udev/rules.d/
-sudo udevadm control --reload-rules && sudo udevadm trigger
+sudo udevadm control --reload-rules
+sudo udevadm trigger
 ```
 
-> **Atenção:** Desconecte e reconecte o mouse na porta USB para carregar as novas permissões.
+Depois, desconecte e reconecte o mouse. O controlador localiza as interfaces pelo VID/PID e não presume que o dispositivo será sempre `hidraw0` ou `hidraw1`.
 
----
-
-## 🎯 Testes e Diagnóstico
+## Inspeção e consulta
 
 ```bash
-# Inspecionar e sondar as interfaces hidraw
-./mancer_ctl.py --probe
+# Listar os relatórios HID detectados
+./mancer_ctl.py --describe
 
-# Executar auto-teste das rotinas de cifra
-./mancer_ctl.py --self-test
+# Tentar os Feature GET identificados no configurador
+./mancer_ctl.py --probe
 ```
 
----
+O GET pode retornar `EPIPE` neste dispositivo; os modos de iluminação usam a sequência SET capturada e não dependem dessa consulta.
 
-## 🔬 Próximos Passos (Roadmap de RE)
+## Estado da engenharia reversa
 
-1. Desmontar e analisar a chamada a `SetHIDFeature` em `hiddll.dll` / `MouseDriver.bin` do pacote oficial MCR-LDC1.
-2. Identificar a chave de criptografia ou função de embaralhamento proprietária do modelo.
-3. Substituir `KEY_V11` e `scramble_v11` pelos opcodes validados em hardware.
+A captura mostrou os bytes reais enviados pelo configurador para Off, Standard, Breathing DPI, Cycle Breathing e Neon. Esses modos foram reproduzidos por `hidraw`, e o kernel aceitou todos os relatórios com os comprimentos esperados. A documentação do protocolo e os limites conhecidos estão em [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
 
----
+Cor RGB personalizada, DPI, macros, polling rate e escala completa dos sliders ainda não foram decodificados. O controlador não usa a hipótese antiga da cifra V11.
 
-## 📄 Licença
-Distribuído sob licença MIT.
+## Licença
+
+MIT.

@@ -1,244 +1,209 @@
 #!/usr/bin/env python3
-"""
-Linux RGB / DPI / Polling Controller & Protocol Analyzer for Holtek / E-Signal 04d9:a09e Gaming Mouse
-Supports:
-  1. Read-only Feature Report probing & automatic cipher verification on hidraw0 (64B) & hidraw1 (RID 0x01, 7B)
-  2. Holtek EncodeSecrecy_V11 7-byte cipher ("oNgtEng" nibble-swapped) on Interface 1 Feature Report 0x01
-  3. E-Signal 8-byte cipher key auto-extraction fallback
-  4. Full RGB Color (#RRGGBB), Brightness, Breathing/Steady Effects, and DPI stage control!
-"""
+"""Control captured Mancer Lead C1 lighting profiles over Linux hidraw."""
+
 import argparse
 import fcntl
 import glob
-import json
 import os
 import sys
 import time
-import re
 from pathlib import Path
 
 VID, PID = 0x04D9, 0xA09E
-
-# Holtek EncodeSecrecy_V11 ("oNgtEng" nibble-swapped)
-KEY_V11 = [0xF6, 0xE4, 0x76, 0x47, 0x54, 0xE6, 0x76]
-
-# E-Signal V2 8-byte cipher constants (fallback inspection)
-ADD_V2 = [0x25, -0x0A, -0x1C, 0x76, 0x47, 0x54, -0x1A, 0x76]
 
 
 def _ioc(dir_bits, magic, nr, size):
     return (dir_bits << 30) | (size << 16) | (ord(magic) << 8) | nr
 
-def HIDIOCSFEATURE(length): return _ioc(3, 'H', 0x06, length)
-def HIDIOCGFEATURE(length): return _ioc(3, 'H', 0x07, length)
-def HIDIOCGINPUT(length):   return _ioc(3, 'H', 0x0A, length)
-def HIDIOCSOUTPUT(length):  return _ioc(3, 'H', 0x0B, length)
+
+def HIDIOCSFEATURE(length):
+    return _ioc(3, "H", 0x06, length)
 
 
-def scramble_v11(plain7: bytes) -> bytes:
-    assert len(plain7) == 7
-    b = [(plain7[i] + KEY_V11[i]) & 0xFF for i in range(7)]
-    first = b[0]
-    for i in range(6):
-        b[i] = ((b[i + 1] >> 5) | ((b[i] << 3) & 0xFF)) & 0xFF
-    b[6] = (((b[6] << 3) & 0xFF) | (first >> 5)) & 0xFF
-    b[0], b[3] = b[3], b[0]
-    b[2], b[6] = b[6], b[2]
-    b[4], b[5] = b[5], b[4]
-    return bytes(b)
+def HIDIOCGFEATURE(length):
+    return _ioc(3, "H", 0x07, length)
 
 
-def unscramble_v11(cipher7: bytes) -> bytes:
-    assert len(cipher7) == 7
-    b = list(cipher7)
-    b[4], b[5] = b[5], b[4]
-    b[2], b[6] = b[6], b[2]
-    b[0], b[3] = b[3], b[0]
-    r = [0] * 7
-    for i in range(7):
-        r[i] |= (b[i] >> 3) & 0xFF
-        r[(i + 1) % 7] |= ((b[i] << 5) & 0xFF)
-    return bytes((r[i] - KEY_V11[i]) & 0xFF for i in range(7))
+# Exact reports captured from the Mancer configurator's SetHIDFeature calls.
+# The vendor wrapper forwards these buffers directly to HidD_SetFeature.
+REPORT_PREFIX = bytes.fromhex("01 aa cc ee dd 00 01 03")
+REPORT_START = bytes.fromhex("01 aa cc ee dd 02 00 00")
+PROFILE_INIT = bytes.fromhex(
+    "00 00 03 05 f0 81 f0" + " 00" * 58
+)
+PROFILE_MARKER_4 = bytes.fromhex("01 aa cc ee dd 04 00 00")
+PROFILE_MARKER_5 = bytes.fromhex("01 aa cc ee dd 05 00 00")
+PROFILE_BLOCK_4 = bytes.fromhex(
+    "00 d0 02 0a 0a 19 19 06 02 fa 03 00 00 00 3c 09 "
+    "09 0a e2 19 19 01 1e 0f 01 08 10 18 30 60 7e 7e 7c f0 "
+    "00 f1 00 f2 00 14 00 f4 00 05 03 0a 03 00 04 03 03 04 "
+    "03 00 00 00 00 00 00 00 00 e8 00 e9 00"
+)
+PROFILE_BLOCK_5 = bytes.fromhex(
+    "00 ff 00 00 00 ff 00 00 00 ff ff ff 00 ff 00 ff 00 ff "
+    "ff ff 80 00 ff ff ff ff 00 00 00 00 ff 00 ff 00 ff ff "
+    "00 ff 00 ff 00 ff ff ff ff ff ff 80 00 06 e0 19 e0 1b "
+    "e0 07 e3 08 e3 09 e3 3d e2 00 00"
+)
 
-
-def descramble_v2_q(cipher8: bytes) -> bytes:
-    v = bytes((cipher8[i] - ADD_V2[i]) & 0xFF for i in range(8))
-    x = int.from_bytes(v, "big")
-    return (((x >> 3) | (x << 61)) & ((1 << 64) - 1)).to_bytes(8, "big")
-
-
-def self_test():
-    cases = [
-        (bytes([0x03, 0x01, 0, 0, 0, 0, 0]), bytes([0x3A, 0x2B, 0xB7, 0xCF, 0x33, 0xA7, 0xB2])),
-        (bytes([0x02, 0x01, 0, 0, 0, 0, 0]), bytes([0x3A, 0x2B, 0xB7, 0xC7, 0x33, 0xA7, 0xB2])),
-        (bytes([0x04, 0x01, 0x40, 0, 0, 0, 0]), bytes([0x3A, 0x2D, 0xB7, 0xD7, 0x33, 0xA7, 0xB2])),
-        (bytes([0x05, 0x01, 0, 0x06, 0, 0, 0]), bytes([0x6A, 0x2B, 0xB7, 0xDF, 0x33, 0xA7, 0xB2])),
-        (bytes([0, 0, 0, 0, 0, 0, 0]), bytes([0x3A, 0x23, 0xB7, 0xB7, 0x33, 0xA7, 0xB2])),
-    ]
-    for plain, want in cases:
-        got = scramble_v11(plain)
-        assert got == want, f"Mismatch: {got.hex()} != {want.hex()}"
-        assert unscramble_v11(got) == plain
-    return True
+# Values observed in the official app's 64-byte profile block 4, at offsets
+# 10..12 (the ioctl buffer includes its leading zero byte).
+EFFECT_FIELDS = {
+    "off": (0x00, 0x00, 0x00),
+    "standard": (0x01, 0xFF, 0x02),
+    "breathing-dpi": (0x02, 0x01, 0x02),
+    "cycle-breathing": (0x02, 0x01, 0x03),
+    "neon": (0x03, 0x10, 0x00),
+}
 
 
 def find_mouse_hidraw():
     nodes = {}
-    for h in sorted(glob.glob("/dev/hidraw*")):
-        base = os.path.basename(h)
-        u = Path(f"/sys/class/hidraw/{base}/device/uevent")
-        if u.exists():
-            txt = u.read_text(errors="ignore")
-            if "000004D9:0000A09E" in txt.upper():
-                if "/input0" in txt:
-                    nodes["if00_64b"] = h
-                elif "/input1" in txt:
-                    nodes["if01_rid1_7b"] = h
+    for path in sorted(glob.glob("/dev/hidraw*")):
+        name = os.path.basename(path)
+        uevent = Path(f"/sys/class/hidraw/{name}/device/uevent")
+        if not uevent.exists():
+            continue
+        data = uevent.read_text(errors="ignore").upper()
+        if f"0000{VID:04X}:0000{PID:04X}" not in data:
+            continue
+        if "/INPUT0" in data:
+            nodes["profile"] = path
+        elif "/INPUT1" in data:
+            nodes["control"] = path
     return nodes
 
 
+def parse_report_descriptor(data):
+    state = {"size": 0, "count": 0, "id": 0, "page": None}
+    reports = {}
+    pos = 0
+    while pos < len(data):
+        prefix = data[pos]
+        pos += 1
+        if prefix == 0xFE:
+            if pos + 2 > len(data):
+                raise ValueError("descritor truncado em long item")
+            length = data[pos]
+            pos += 2 + length
+            if pos > len(data):
+                raise ValueError("payload de long item truncado")
+            continue
+        size = (0, 1, 2, 4)[prefix & 3]
+        kind, tag = (prefix >> 2) & 3, (prefix >> 4) & 15
+        if pos + size > len(data):
+            raise ValueError("descritor HID truncado")
+        value = int.from_bytes(data[pos:pos + size], "little") if size else 0
+        pos += size
+        if kind == 1:
+            if tag == 0:
+                state["page"] = value
+            elif tag == 7:
+                state["size"] = value
+            elif tag == 8:
+                state["id"] = value
+            elif tag == 9:
+                state["count"] = value
+        elif kind == 0 and tag in (8, 9, 11):
+            report_kind = {8: "Input", 9: "Output", 11: "Feature"}[tag]
+            key = (report_kind, state["id"])
+            entry = reports.setdefault(key, {"bits": 0, "pages": set()})
+            entry["bits"] += state["size"] * state["count"]
+            if state["page"] is not None:
+                entry["pages"].add(state["page"])
+    return reports
+
+
+def cmd_describe(nodes):
+    for label, path in sorted(nodes.items()):
+        desc = Path(f"/sys/class/hidraw/{os.path.basename(path)}/device/report_descriptor")
+        print(f"\n=== {label}: {path} ===")
+        try:
+            reports = parse_report_descriptor(desc.read_bytes())
+        except (OSError, ValueError) as exc:
+            print(f"descritor indisponível: {exc}")
+            continue
+        for (kind, report_id), info in sorted(reports.items()):
+            payload = (info["bits"] + 7) // 8
+            pages = ",".join(f"0x{page:04X}" for page in sorted(info["pages"]))
+            print(f"{kind}: ID=0x{report_id:02X}, payload={payload} B, ioctl={payload + 1} B, Usage Page={pages}")
+
+
 def cmd_probe(nodes):
-    print(f"Dispositivos detectados para 04d9:a09e: {nodes}")
-    # 1. Probe Interface 1 (Report ID 0x01, 7-byte Feature Report -> 8 bytes total)
-    if "if01_rid1_7b" in nodes:
-        p1 = nodes["if01_rid1_7b"]
-        fd1 = os.open(p1, os.O_RDWR | os.O_NONBLOCK)
-        print(f"\n=== Interface 1 ({p1}) — Feature Report RID=0x01 (8 bytes) ===")
-        for rid in (0x01, 0x00, 0x02, 0x03, 0x07):
-            for sz in (8, 9):
-                buf = bytearray([rid] + [0x00] * (sz - 1))
+    print(f"Dispositivos 04d9:a09e: {nodes}")
+    path = nodes.get("control")
+    if path:
+        fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+        try:
+            for marker in (0x04, 0x05):
+                buf = bytearray([1, 0xAA, 0xCC, 0xEE, 0xDD, marker, 0, 0])
                 try:
-                    ret = fcntl.ioctl(fd1, HIDIOCGFEATURE(sz), buf, True)
-                    raw = bytes(buf[:ret])
-                    extra = ""
-                    if ret == 8 and rid in (0x01, 0x07):
-                        dec = unscramble_v11(raw[1:8])
-                        extra = f" | V11_unscrambled={dec.hex(' ')}"
-                    elif ret == 9:
-                        q = descramble_v2_q(raw[1:9])
-                        extra = f" | V2_q={q.hex(' ')} ascii={q[1:7]!r}"
-                    print(f"  GFEATURE(sz={sz}) rid=0x{rid:02X} -> ret={ret} raw={raw.hex(' ')}{extra}")
-                except OSError as e:
-                    print(f"  GFEATURE(sz={sz}) rid=0x{rid:02X} -> ERR {e.errno}: {e.strerror}")
-        os.close(fd1)
-
-    # 2. Probe Interface 0 (No Report ID, 64-byte Feature Report -> 65 bytes with leading 0x00)
-    if "if00_64b" in nodes:
-        p0 = nodes["if00_64b"]
-        fd0 = os.open(p0, os.O_RDWR | os.O_NONBLOCK)
-        print(f"\n=== Interface 0 ({p0}) — Feature Report 64 bytes ===")
-        for sz in (64, 65, 8, 9):
-            buf = bytearray([0x00] * sz)
-            try:
-                ret = fcntl.ioctl(fd0, HIDIOCGFEATURE(sz), buf, True)
-                raw = bytes(buf[:ret])
-                print(f"  GFEATURE(sz={sz:2d}) -> ret={ret:2d} head32={raw[:32].hex(' ')}")
-                if ret > 32:
-                    print(f"                     tail32={raw[32:65].hex(' ')}")
-                if ret >= 8:
-                    # Check if first 7 or bytes 1..8 unscramble cleanly with V11 or V2
-                    u7_0 = unscramble_v11(raw[0:7])
-                    u7_1 = unscramble_v11(raw[1:8]) if len(raw) >= 8 else b""
-                    print(f"                     V11[0:7]={u7_0.hex(' ')} | V11[1:8]={u7_1.hex(' ')}")
-            except OSError as e:
-                print(f"  GFEATURE(sz={sz:2d}) -> ERR {e.errno}: {e.strerror}")
-        os.close(fd0)
+                    ret = fcntl.ioctl(fd, HIDIOCGFEATURE(len(buf)), buf, True)
+                    print(f"GET marker=0x{marker:02X} ret={ret} data={buf.hex(' ')}")
+                except OSError as exc:
+                    print(f"GET marker=0x{marker:02X} erro={exc}")
+        finally:
+            os.close(fd)
 
 
-def send_v11_cmd(fd1, report_id: int, cmd: int, a: int = 0, b: int = 0, c: int = 0):
-    plain = bytes([cmd, a, b, c, 0, 0, 0])
-    enc = scramble_v11(plain)
-    buf = bytearray([report_id]) + bytearray(enc)
-    ret = fcntl.ioctl(fd1, HIDIOCSFEATURE(8), buf, True)
+def _set_feature(fd, report):
+    buf = bytearray(report)
+    ret = fcntl.ioctl(fd, HIDIOCSFEATURE(len(buf)), buf, True)
+    if ret != len(buf):
+        raise OSError(f"ioctl retornou {ret}, esperado {len(buf)}")
+    print(f"SET len={ret}: {buf.hex(' ')}")
     time.sleep(0.015)
-    return ret, plain, bytes(buf)
 
 
-EFFECT_MAP = {"steady": 1, "slow": 2, "medium": 3, "fast": 4}
-BRIGHT_MAP = {"off": 1, "low": 2, "medium": 3, "high": 4}
+def apply_effect(nodes, effect):
+    control = nodes.get("control")
+    profile = nodes.get("profile")
+    if not control or not profile:
+        raise RuntimeError("interfaces HID de controle/perfil não foram encontradas")
 
-
-def parse_color(value: str):
-    hx = value[1:] if value.startswith('#') else value
-    if re.fullmatch(r'[0-9a-fA-F]{6}', hx) is None:
-        raise argparse.ArgumentTypeError('Use 6 dígitos hexadecimais, por exemplo FF0088.')
-    return tuple(bytes.fromhex(hx))
+    block4 = bytearray(PROFILE_BLOCK_4)
+    block4[11:14] = bytes(EFFECT_FIELDS[effect])
+    fd_control = os.open(control, os.O_RDWR | os.O_NONBLOCK)
+    fd_profile = os.open(profile, os.O_RDWR | os.O_NONBLOCK)
+    try:
+        _set_feature(fd_control, REPORT_PREFIX)
+        _set_feature(fd_control, REPORT_START)
+        _set_feature(fd_profile, PROFILE_INIT)
+        _set_feature(fd_control, PROFILE_MARKER_4)
+        _set_feature(fd_profile, block4)
+        _set_feature(fd_control, PROFILE_MARKER_5)
+        _set_feature(fd_profile, PROFILE_BLOCK_5)
+    finally:
+        os.close(fd_profile)
+        os.close(fd_control)
 
 
 def main():
-    assert self_test(), "Cipher V11 self-test failed!"
-    parser = argparse.ArgumentParser(description="Mancer / Holtek 04d9:a09e RGB & DPI Controller")
-    parser.add_argument("--self-test", action="store_true", help="Run cipher test vectors only")
-    parser.add_argument("--probe", action="store_true", help="Read-only dump of hidraw0 and hidraw1 Feature Reports")
-    parser.add_argument("--color", type=parse_color, metavar="RRGGBB", help="Cor RGB hexadecimal (ex.: FF0088)")
-    parser.add_argument("--effect", choices=list(EFFECT_MAP.keys()), help="LED effect mode")
-    parser.add_argument("--brightness", choices=list(BRIGHT_MAP.keys()), help="LED brightness level")
-    parser.add_argument("--dpi", type=int, choices=range(1, 8), help="DPI stage (1..7)")
-    parser.add_argument("--demo", action="store_true", help="Cycle RGB colors live on the mouse")
+    parser = argparse.ArgumentParser(description="Controlador de iluminação do Mancer Lead C1 (04d9:a09e)")
+    parser.add_argument("--describe", action="store_true", help="Mostra os relatórios HID disponíveis")
+    parser.add_argument("--probe", action="store_true", help="Tenta as consultas GET observadas no app oficial")
+    parser.add_argument("--effect", choices=EFFECT_FIELDS, help="Aplica modo de iluminação capturado do app oficial")
     args = parser.parse_args()
-    requested_action = args.probe or args.color is not None or args.effect or args.brightness or args.dpi is not None or args.demo
-    if not (args.self_test or requested_action):
-        parser.error("informe uma ação: --probe, --color, --effect, --brightness, --dpi ou --demo")
-
-    if args.self_test:
-        print("Self-test EncodeSecrecy_V11 OK!")
-        return
+    if not (args.describe or args.probe or args.effect):
+        parser.error("informe --describe, --probe ou --effect")
 
     nodes = find_mouse_hidraw()
     if not nodes:
-        print("ERRO: Mouse 04d9:a09e nao encontrado!", file=sys.stderr)
-        sys.exit(1)
-
+        print("ERRO: mouse 04d9:a09e não encontrado", file=sys.stderr)
+        return 1
+    if args.describe:
+        cmd_describe(nodes)
     if args.probe:
         cmd_probe(nodes)
-        return
-
-    p1 = nodes.get("if01_rid1_7b")
-    if p1 is None:
-        print("ERRO: interface HID de controle não encontrada; use --probe para inspecionar.", file=sys.stderr)
-        sys.exit(2)
-    fd1 = os.open(p1, os.O_RDWR | os.O_NONBLOCK)
-    try:
-        if args.color:
-            r, g, b = args.color
-            hx = f"{r:02X}{g:02X}{b:02X}"
-            # Note Holtek wire order: 0x0A, G, R, B!
-            ret, plain, wire = send_v11_cmd(fd1, 0x01, 0x0A, g, r, b)
-            print(f"[RGB] Cor #{hx} escrita no relatório HID! plain={plain.hex(' ')} -> scrambled={wire.hex(' ')} (ret={ret})")
-
-        if args.effect:
-            lvl = EFFECT_MAP[args.effect]
-            ret, plain, wire = send_v11_cmd(fd1, 0x01, 0x0B, lvl, 0, 0)
-            print(f"[EFFECT] {args.effect} (lvl={lvl}) escrito no relatório HID! plain={plain.hex(' ')} -> scrambled={wire.hex(' ')}")
-
-        if args.brightness:
-            lvl = BRIGHT_MAP[args.brightness]
-            ret, plain, wire = send_v11_cmd(fd1, 0x01, 0x0C, lvl, 0, 0)
-            print(f"[BRIGHTNESS] {args.brightness} (lvl={lvl}) enviado! plain={plain.hex(' ')} -> scrambled={wire.hex(' ')}")
-
-        if args.dpi:
-            ret, plain, wire = send_v11_cmd(fd1, 0x01, 0x09, args.dpi, 0, 0)
-            print(f"[DPI] Stage {args.dpi} escrito no relatório HID! plain={plain.hex(' ')} -> scrambled={wire.hex(' ')}")
-
-        if args.demo:
-            send_v11_cmd(fd1, 0x01, 0x0B, 1, 0, 0)  # steady
-            send_v11_cmd(fd1, 0x01, 0x0C, 4, 0, 0)  # high brightness
-            palette = [
-                ("Vermelho", 255, 0, 0),
-                ("Verde",    0, 255, 0),
-                ("Azul",     0, 0, 255),
-                ("Roxo",     180, 0, 255),
-                ("Ciano",    0, 255, 255),
-                ("Laranja",  255, 60, 0),
-                ("Branco",   255, 255, 255),
-            ]
-            for name, r, g, b in palette:
-                send_v11_cmd(fd1, 0x01, 0x0A, g, r, b)
-                print(f"  -> {name} ({r},{g},{b})", flush=True)
-                time.sleep(0.7)
-    finally:
-        os.close(fd1)
+    if args.effect:
+        try:
+            apply_effect(nodes, args.effect)
+        except (OSError, RuntimeError) as exc:
+            print(f"ERRO ao aplicar {args.effect}: {exc}", file=sys.stderr)
+            return 2
+        print(f"Modo '{args.effect}' enviado usando a sequência capturada do aplicativo oficial.")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
