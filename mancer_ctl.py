@@ -48,6 +48,13 @@ EVOFOX_PREFIXES = {
     "neon": bytes.fromhex("01 aa 05 fd 06 00 01 03"),
     "standard": bytes.fromhex("01 aa 01 fd 00 00 01 03"),
 }
+SPEED_FIELDS = {
+    "breathing-dpi": {"slow": 0x01, "medium": 0x02, "fast": 0x04},
+    "cycle-breathing": {"slow": 0x01, "medium": 0x02, "fast": 0x04},
+    "neon": {"slow": 0x07, "medium": 0x06, "fast": 0x05},
+    "wave": {"slow": 0x0C, "medium": 0x06, "fast": 0x05},
+}
+INTENSITY_EFFECTS = {"standard", "neon", "wave"}
 WAVE_PROFILE_BLOCK_4 = bytes.fromhex(
     "00 d0 02 0a 0a 19 19 07 02 fa 03 02 03 02 3c 09 09 0a "
     "e2 19 19 01 1e e0 01 09 12 24 37 4a 4a 91 8c f0 00 f1 00 "
@@ -164,32 +171,55 @@ def _set_feature(fd, report):
     time.sleep(0.015)
 
 
-def apply_effect(nodes, effect):
+def parse_intensity(value):
+    try:
+        intensity = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("use um número de 0 a 255") from exc
+    if not 0 <= intensity <= 255:
+        raise argparse.ArgumentTypeError("use um número de 0 a 255")
+    return intensity
+
+
+def apply_effect(nodes, effect, intensity=None, speed=None):
     control = nodes.get("control")
     profile = nodes.get("profile")
     if not control or not profile:
         raise RuntimeError("interfaces HID de controle/perfil não foram encontradas")
+    if intensity is not None and effect not in INTENSITY_EFFECTS:
+        raise RuntimeError(f"intensidade não está disponível para {effect}")
+    if speed is not None and effect not in SPEED_FIELDS:
+        raise RuntimeError(f"velocidade não está disponível para {effect}")
+    if intensity is not None and not 0 <= intensity <= 255:
+        raise RuntimeError("intensidade deve estar entre 0 e 255")
+    if speed is not None and speed not in SPEED_FIELDS[effect]:
+        raise RuntimeError(f"velocidade inválida para {effect}: {speed}")
+    if effect != "wave" and effect not in EVOFOX_PREFIXES:
+        raise RuntimeError(f"modo desconhecido: {effect}")
 
     fd_control = os.open(control, os.O_RDWR | os.O_NONBLOCK)
-    fd_profile = os.open(profile, os.O_RDWR | os.O_NONBLOCK)
     try:
-        if effect != "wave" and effect not in EVOFOX_PREFIXES:
-            raise RuntimeError(f"modo desconhecido: {effect}")
+        fd_profile = os.open(profile, os.O_RDWR | os.O_NONBLOCK)
+        try:
+            prefix = bytearray(WAVE_PREFIX if effect == "wave" else EVOFOX_PREFIXES[effect])
+            if intensity is not None:
+                prefix[3] = intensity
+            if speed is not None:
+                prefix[4] = SPEED_FIELDS[effect][speed]
+            block4 = bytearray(
+                WAVE_PROFILE_BLOCK_4 if effect == "wave" else PROFILE_BLOCK_4
+            )
+            if effect in EVOFOX_PREFIXES:
+                block4[11:14] = bytes(EFFECT_FIELDS[effect])
 
-        prefix = WAVE_PREFIX if effect == "wave" else EVOFOX_PREFIXES[effect]
-        block4 = bytearray(
-            WAVE_PROFILE_BLOCK_4 if effect == "wave" else PROFILE_BLOCK_4
-        )
-        if effect in EVOFOX_PREFIXES:
-            block4[11:14] = bytes(EFFECT_FIELDS[effect])
-
-        _set_feature(fd_control, prefix)
-        _set_feature(fd_control, bytes.fromhex("01 aa 00 00 00 04 00 00"))
-        _set_feature(fd_profile, block4)
-        _set_feature(fd_control, bytes.fromhex("01 aa 00 00 00 05 00 00"))
-        _set_feature(fd_profile, PROFILE_BLOCK_5)
+            _set_feature(fd_control, prefix)
+            _set_feature(fd_control, bytes.fromhex("01 aa 00 00 00 04 00 00"))
+            _set_feature(fd_profile, block4)
+            _set_feature(fd_control, bytes.fromhex("01 aa 00 00 00 05 00 00"))
+            _set_feature(fd_profile, PROFILE_BLOCK_5)
+        finally:
+            os.close(fd_profile)
     finally:
-        os.close(fd_profile)
         os.close(fd_control)
 
 
@@ -201,6 +231,16 @@ def main():
         "--effect",
         choices=(*EFFECT_FIELDS, "wave"),
         help="Aplica um dos seis modos confirmados fisicamente no mouse",
+    )
+    parser.add_argument(
+        "--intensity",
+        type=parse_intensity,
+        help="Intensidade de 0 a 255 (standard, neon e wave)",
+    )
+    parser.add_argument(
+        "--speed",
+        choices=("slow", "medium", "fast"),
+        help="Velocidade de pulsação (breathing-dpi, cycle-breathing, neon e wave)",
     )
     args = parser.parse_args()
     if not (args.describe or args.probe or args.effect):
@@ -216,7 +256,7 @@ def main():
         cmd_probe(nodes)
     if args.effect:
         try:
-            apply_effect(nodes, args.effect)
+            apply_effect(nodes, args.effect, args.intensity, args.speed)
         except (OSError, RuntimeError) as exc:
             print(f"ERRO ao aplicar {args.effect}: {exc}", file=sys.stderr)
             return 2

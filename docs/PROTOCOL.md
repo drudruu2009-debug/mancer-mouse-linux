@@ -113,14 +113,34 @@ O perfil Cycle Breathing usa o seletor EvoFox capturado (`01 AA 03 FD 02 00 01 0
 
 O script encontra os dois nós HID e envia os relatórios com os comprimentos capturados. Os seletores EvoFox exatos funcionaram para os seis modos e tiveram confirmação visual do usuário. Os primeiros testes de Off e Standard com o prefixo Mancer não alteraram a luz; a primeira tentativa de Neon também falhou porque usou `FF` no seletor em vez do `FD` capturado. O retorno bem-sucedido do `ioctl` comprova o transporte USB; a observação do usuário confirma o efeito físico.
 
+## Intensidade, velocidade e cor
+
+O slider Intensity altera o quarto byte do seletor, diretamente de `00` a `FF` (0 a 255). Na captura do configurador, os extremos e o meio produziram `00`, `80` e `FF`. A opção `--intensity` reproduz essa escala nos modos `standard`, `neon` e `wave`. No mouse, intensidade 128 ficou visivelmente abaixo de 255.
+
+O slider Pulsation altera o quinto byte. A captura isolada mostrou estas escalas:
+
+| Modo | Lento | Médio | Rápido |
+|---|---:|---:|---:|
+| DPI Breathing | `01` | `02` | `04` |
+| Cycle Breathing | `01` | `02` | `04` |
+| Neon | `07` | `06` | `05` |
+| Wave | `0C` | `06` | `05` |
+
+`--speed slow|medium|fast` usa esses valores. A velocidade lenta e rápida foi comparada fisicamente em DPI Breathing e Neon; em ambos, o modo rápido pulsou mais depressa.
+
+Os campos de cor aceitaram valores RGB na interface, mas aplicar `255,0,0` e mover a paleta não alterou nenhum relatório HID capturado. O configurador salvou a seleção local, mas não enviou esses valores ao mouse. Portanto, o controle de cor personalizada continua sem um caminho conhecido neste protocolo.
+
 O GET ainda retorna `EPIPE` nesta máquina. Essa consulta não é necessária para reproduzir os SET capturados. O código antigo de cifra V11 e os opcodes curtos `0x09`–`0x0C` foram removidos do caminho de escrita: não aparecem como protocolo confirmado nas capturas.
 
 ## Uso
 
 ```bash
+./mancer_gui.py
 ./mancer_ctl.py --describe
 ./mancer_ctl.py --probe
 ./mancer_ctl.py --effect standard
+./mancer_ctl.py --effect standard --intensity 128
+./mancer_ctl.py --effect breathing-dpi --speed fast
 ./mancer_ctl.py --effect off
 ./mancer_ctl.py --effect breathing-dpi
 ./mancer_ctl.py --effect cycle-breathing
@@ -133,7 +153,6 @@ Todos os seis modos enviam a sequência de cinco chamadas descrita acima. O scri
 ## Lacunas restantes
 
 - Codificação dos controles de cor personalizados.
-- Escala completa dos sliders de intensidade/pulsação.
 - Semântica dos demais bytes do perfil e associação exata a opções avançadas.
 - Leitura de retorno do dispositivo; o GET ainda retorna `EPIPE` nesta máquina.
 - DPI, polling rate, macros e gravação de firmware não foram capturados nem implementados.
