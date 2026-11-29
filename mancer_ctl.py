@@ -46,9 +46,10 @@ PROFILE_BLOCK_5 = bytes.fromhex(
     "e0 07 e3 08 e3 09 e3 3d e2 00 00"
 )
 
-# The EvoFox Ghost Air Wave profile uses a different selector and profile
-# block. This hybrid keeps the Mancer button map (block 5) unchanged.
+# EvoFox Wave and Neon use different selectors from the Mancer profiles.
+# These hybrids keep the Mancer button map (block 5) unchanged.
 WAVE_PREFIX = bytes.fromhex("01 aa 04 fd 06 00 01 03")
+NEON_PREFIX = bytes.fromhex("01 aa 05 fd 06 00 01 03")
 WAVE_PROFILE_BLOCK_4 = bytes.fromhex(
     "00 d0 02 0a 0a 19 19 07 02 fa 03 02 03 02 3c 09 09 0a "
     "e2 19 19 01 1e e0 01 09 12 24 37 4a 4a 91 8c f0 00 f1 00 "
@@ -174,10 +175,17 @@ def apply_effect(nodes, effect):
     fd_control = os.open(control, os.O_RDWR | os.O_NONBLOCK)
     fd_profile = os.open(profile, os.O_RDWR | os.O_NONBLOCK)
     try:
-        if effect == "wave":
-            _set_feature(fd_control, WAVE_PREFIX)
+        if effect in ("wave", "neon"):
+            prefix = WAVE_PREFIX if effect == "wave" else NEON_PREFIX
+            block4 = bytearray(
+                WAVE_PROFILE_BLOCK_4 if effect == "wave" else PROFILE_BLOCK_4
+            )
+            if effect == "neon":
+                block4[11:14] = bytes(EFFECT_FIELDS["neon"])
+
+            _set_feature(fd_control, prefix)
             _set_feature(fd_control, bytes.fromhex("01 aa 00 00 00 04 00 00"))
-            _set_feature(fd_profile, WAVE_PROFILE_BLOCK_4)
+            _set_feature(fd_profile, block4)
             _set_feature(fd_control, bytes.fromhex("01 aa 00 00 00 05 00 00"))
             _set_feature(fd_profile, PROFILE_BLOCK_5)
             return
@@ -203,7 +211,7 @@ def main():
     parser.add_argument(
         "--effect",
         choices=(*EFFECT_FIELDS, "wave"),
-        help="Aplica modo capturado do configurador Mancer ou perfil Wave do EvoFox",
+        help="Aplica modo Mancer ou perfil Wave/Neon do EvoFox, confirmado no mouse",
     )
     args = parser.parse_args()
     if not (args.describe or args.probe or args.effect):
