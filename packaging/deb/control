@@ -1,0 +1,11 @@
+Package: mancer-mouse-linux
+Version: 0.1.0-1
+Section: utils
+Priority: optional
+Architecture: all
+Maintainer: Mancer Mouse Linux contributors <drudruu2009-debug@users.noreply.github.com>
+Homepage: https://github.com/drudruu2009-debug/mancer-mouse-linux
+Depends: python3 (>= 3.9), python3-tk, udev
+Description: desktop controller for the Mancer Lead C1 mouse
+ Configure lighting effects, DPI stages, stage colors and button mappings
+ from a Linux desktop app or the command line.

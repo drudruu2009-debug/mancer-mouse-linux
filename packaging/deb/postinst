@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = configure ] && command -v udevadm >/dev/null 2>&1; then
+    udevadm control --reload-rules
+    for event_file in /sys/class/hidraw/hidraw*/device/uevent; do
+        [ -r "$event_file" ] || continue
+        if grep -q '000004D9:0000A09E' "$event_file"; then
+            udevadm trigger --action=change "${event_file%/device/uevent}"
+        fi
+    done
+fi

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Mancer Mouse Linux
+GenericName=Controlador do mouse
+Comment=Controle a iluminação, o DPI e os botões do Mancer Lead C1
+Exec=/usr/bin/mancer-mouse-linux
+Icon=mancer-mouse-linux
+Terminal=false
+StartupNotify=true
+Categories=Settings;HardwareSettings;
+Keywords=Mancer;mouse;DPI;RGB;

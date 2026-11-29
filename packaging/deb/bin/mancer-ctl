@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/python3 /usr/lib/mancer-mouse-linux/mancer_ctl.py "$@"
