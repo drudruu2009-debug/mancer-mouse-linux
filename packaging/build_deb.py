@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_NAME = "mancer-mouse-linux"
-VERSION = "0.1.0-1"
+VERSION = "0.1.0-2"
 ARCHITECTURE = "all"
 
 

@@ -29,7 +29,7 @@ Os seis modos tiveram confirmação visual no Lead C1: Off apagou a luz; Standar
 
 ## Instalar como aplicativo
 
-Baixe o [pacote `.deb` para Debian, Ubuntu e derivados](dist/mancer-mouse-linux_0.1.0-1_all.deb), abra o arquivo e escolha **Instalar** no instalador gráfico do sistema. Depois, procure **Mancer Mouse Linux** no menu de aplicativos. O pacote instala o ícone, o atalho e a regra udev para o mouse.
+Baixe o [pacote `.deb` para Debian, Ubuntu e derivados](dist/mancer-mouse-linux_0.1.0-2_all.deb), abra o arquivo e escolha **Instalar** no instalador gráfico do sistema. Depois, procure **Mancer Mouse Linux** no menu de aplicativos. O pacote instala o ícone, o atalho e a regra udev para o mouse.
 
 O terminal continua disponível: `mancer-mouse-linux` abre a interface e `mancer-ctl` controla o dispositivo pela linha de comando. Para gerar o pacote novamente a partir do código-fonte, use `python3 packaging/build_deb.py` em Debian, Ubuntu ou derivados.
 

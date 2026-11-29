@@ -622,10 +622,9 @@ class MancerLightingApp:
                         index, selected
                     ),
                 )
-            selector = tk.Menubutton(
+            selector = tk.Button(
                 row,
                 textvariable=variable,
-                menu=menu,
                 bg=BG,
                 fg=TEXT,
                 activebackground=PANEL_ALT,
@@ -639,6 +638,11 @@ class MancerLightingApp:
                 anchor="w",
                 font=(FONT, 9),
                 cursor="hand2",
+            )
+            selector.configure(
+                command=lambda popup=menu, trigger=selector: self._show_button_menu(
+                    popup, trigger
+                )
             )
             selector.grid(row=0, column=2, sticky="ew")
 
@@ -657,6 +661,15 @@ class MancerLightingApp:
             footer, "APLICAR", lambda: self._apply_button_mappings(window),
             bg=ACCENT, fg=BG, active_bg="#ff665d", active_fg=BG, padx=20, pady=10,
         ).grid(row=0, column=2, sticky="e")
+
+    def _show_button_menu(self, menu, selector):
+        try:
+            menu.tk_popup(
+                selector.winfo_rootx(),
+                selector.winfo_rooty() + selector.winfo_height(),
+            )
+        finally:
+            menu.grab_release()
 
     def _select_button_action(self, button, action):
         self.button_values[button] = action
