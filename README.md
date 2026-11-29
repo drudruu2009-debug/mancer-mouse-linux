@@ -4,9 +4,9 @@ Controlador Linux para a iluminação do Mancer Lead C1 RGB (`MCR-LDC1-RGB01`). 
 
 ## Progresso do projeto
 
-**Progresso geral: 80%** (80,25% pela soma ponderada, arredondado).
+**Progresso geral: 81%** (81,25% pela soma ponderada, arredondado).
 
-`████████████████░░░░` 80%
+`████████████████▏░░░` 81%
 
 O total é calculado pela contribuição de cada etapa: peso no projeto × percentual concluído. Assim, os avanços menores atualizam a barra geral.
 
@@ -16,10 +16,10 @@ O total é calculado pela contribuição de cada etapa: peso no projeto × perce
 | Captura do configurador oficial e decodificação dos relatórios | 25% | 100% | 25 pp |
 | Controlador Linux para os cinco modos de iluminação | 25% | 100% | 25 pp |
 | Replay no mouse físico | 15% | 75% | 11,25 pp |
-| Investigação de RGB personalizado e escala dos sliders | 10% | 40% | 4 pp |
+| Investigação de RGB personalizado e escala dos sliders | 10% | 50% | 5 pp |
 | DPI, macros e polling rate | 10% | 0% | 0 pp |
 
-O mouse aceitou os relatórios de Neon e Standard, e voltou a Standard no fim do teste. Ainda falta confirmação visual independente. Na cópia isolada do configurador, duas cores diferentes alteraram o perfil local, mas geraram os mesmos bytes HID em Standard. Até agora, não há evidência de que o Lead C1 aceite RGB personalizado; os detalhes e limites estão em [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
+O mouse aceitou os relatórios de Neon e Standard; o último teste físico deixou o efeito Neon aplicado. Ainda falta confirmação visual independente. Nos configuradores Mancer e EvoFox, cores diferentes alteraram o perfil local, mas não os blocos HID capturados. Até agora, não há evidência de que o Lead C1 aceite RGB personalizado; os detalhes e limites estão em [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
 
 ## Modos disponíveis
 

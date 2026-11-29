@@ -56,6 +56,8 @@ O resultado combina com a documentação do Lead C1, que lista cinco modos RGB e
 
 Também comparei o pacote oficial do 2E MG315, cujo software declara o mesmo VID/PID `04D9:A09E` e sensor 3327. O `MouseDriver.exe`, `HIDAPI.dll`, `hiddll.dll`, `DuiLib.dll` e `Data.ini` têm hashes idênticos aos arquivos do pacote Mancer analisado. A página oficial do MG315 oferece esse software v1.0 para download: [2E MG315](https://2egaming.com/product/2e-gaming-mouse-mg315-black/). Isso confirma que os dois instaladores usam o mesmo configurador OEM; não é uma implementação alternativa de comandos RGB.
 
+Por fim, capturei a versão oficial do configurador EvoFox Ghost Air, que também declara `04D9:A09E` e usa uma variante diferente do executável. No modo Neon, mudar a paleta de `208, 44, 44` para `173, 78, 78` deixou os blocos HID 4 e 5 idênticos. O modo Wave usa outro prefixo de seleção (`01 AA 04 FD 06 00 01 03`), enquanto Neon usa `01 AA 05 FF 06 00 01 03`; essa captura foi feita com a DLL substituta e não foi reproduzida no mouse físico. A página oficial descreve o software como controlador de iluminação: [EvoFox Ghost Air](https://support.amkette.com/software/ghost-air-software/). Esse caminho não revelou bytes de RGB personalizado e continua fora do controlador.
+
 ## O que foi validado
 
 O script reproduz a sequência oficial com os tamanhos corretos e encontra os dois nós HID pelo dispositivo. No mouse conectado, `Off`, `Neon` e `Standard` foram enviados em testes; cada chamada `HIDIOCSFEATURE` retornou o comprimento esperado. O último teste restaurou `Standard`. Isso confirma que o kernel aceitou os relatórios, mas não substitui a confirmação visual da iluminação: não houve leitura de resposta nem captura independente do LED.
