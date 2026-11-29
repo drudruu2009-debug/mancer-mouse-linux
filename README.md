@@ -30,7 +30,7 @@ Abra a interface gráfica para escolher o efeito e ajustar brilho e velocidade:
 ```
 
 Ela usa Tkinter, que acompanha o Python. Em Debian e Ubuntu, instale `python3-tk` se necessário.
-O marcador mostra uma prévia do ajuste escolhido; o protocolo atual não permite ler o efeito ativo do mouse.
+A tela reúne efeitos, brilho e velocidade num visual inspirado no launcher da Mancer. A prévia é ilustrativa: o protocolo atual não permite ler o estado do LED.
 
 ![Interface do Mancer Light Control](docs/mancer-gui.png)
 
@@ -52,7 +52,7 @@ Os seis comandos usam seletores capturados do EvoFox Ghost Air e os dados de per
 ./mancer_ctl.py --effect breathing-dpi --speed slow
 ```
 
-A intensidade 128 ficou visivelmente mais fraca que 255. A mudança de velocidade de lenta para rápida foi confirmada fisicamente em DPI Breathing e Neon. Os controles RGB da interface não alteraram os relatórios capturados, então o seletor de cor não é oferecido. A implementação envia cinco relatórios Feature: os de 8 bytes pela interface 1 e os de 65 bytes pela interface 0.
+A intensidade 128 ficou visivelmente mais fraca que 255. A mudança de velocidade de lenta para rápida foi confirmada fisicamente em DPI Breathing e Neon. Os controles RGB do configurador não alteraram os relatórios capturados; por isso, a interface informa que a cor personalizada ainda não está disponível. O protocolo de DPI também segue em investigação e não é apresentado como um controle funcional. A implementação envia cinco relatórios Feature: os de 8 bytes pela interface 1 e os de 65 bytes pela interface 0.
 
 ## Requisitos e permissões
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Desktop controls for confirmed Mancer Lead C1 lighting profiles."""
+"""Desktop lighting controls for the Mancer Lead C1."""
 
 import contextlib
 import io
@@ -8,19 +8,21 @@ import tkinter as tk
 import mancer_ctl
 
 
-BG = "#050605"
-PANEL = "#0b0d0b"
-LINE = "#252a25"
-TEXT = "#e5ebe5"
-MUTED = "#858d85"
-ACCENT = "#c6ff4a"
-FONT = "DejaVu Sans Mono"
+BG = "#0b0c0a"
+PANEL = "#111310"
+PANEL_ALT = "#171916"
+LINE = "#30332f"
+TEXT = "#f1f2ef"
+MUTED = "#969b93"
+ACCENT = "#ff3b30"
+DISABLED = "#5d625a"
+FONT = "TkFixedFont"
 
 EFFECTS = {
-    "off": ("Apagado", "Apaga a iluminação"),
-    "standard": ("Fixo", "Brilho constante"),
-    "breathing-dpi": ("Pulsação DPI", "Luz pulsante"),
-    "cycle-breathing": ("Ciclo de cores", "Alterna as cores"),
+    "off": ("Apagado", "Desliga a iluminação"),
+    "standard": ("Fixo", "Mantém a iluminação acesa"),
+    "breathing-dpi": ("Pulsação DPI", "Acende e apaga em ciclos"),
+    "cycle-breathing": ("Ciclo de cores", "Alterna as cores em ciclos"),
     "neon": ("Neon", "Efeito Neon"),
     "wave": ("Wave", "Efeito Wave"),
 }
@@ -35,9 +37,9 @@ class MancerLightingApp:
         self.effect_buttons = {}
         self.speed_buttons = {}
 
-        root.title("Mancer Light Control")
-        root.geometry("840x600")
-        root.minsize(740, 560)
+        root.title("Mancer Lead C1 — Controle Linux")
+        root.geometry("1024x760")
+        root.minsize(860, 700)
         root.configure(bg=BG)
 
         self._build()
@@ -54,169 +56,210 @@ class MancerLightingApp:
             **kw,
         )
 
+    def _button(self, parent, text, command, *, bg=PANEL, fg=TEXT, active_bg=PANEL_ALT,
+                active_fg=TEXT, padx=12, pady=9, anchor="center", state="normal"):
+        return tk.Button(
+            parent,
+            text=text,
+            command=command,
+            anchor=anchor,
+            bg=bg,
+            fg=fg,
+            activebackground=active_bg,
+            activeforeground=active_fg,
+            disabledforeground=DISABLED,
+            relief="flat",
+            bd=0,
+            borderwidth=0,
+            highlightthickness=0,
+            overrelief="flat",
+            padx=padx,
+            pady=pady,
+            cursor="hand2" if state == "normal" else "arrow",
+            font=(FONT, 10),
+            state=state,
+        )
+
+    def _panel(self, parent, **grid):
+        frame = tk.Frame(parent, bg=PANEL, highlightbackground=LINE, highlightthickness=1)
+        frame.grid(**grid)
+        return frame
+
     def _build(self):
         self.root.grid_columnconfigure(0, weight=1)
         self.root.grid_rowconfigure(1, weight=1)
 
-        header = tk.Frame(self.root, bg=BG, padx=28, pady=24)
+        header = tk.Frame(self.root, bg=BG, padx=28, pady=22)
         header.grid(row=0, column=0, sticky="ew")
         header.grid_columnconfigure(0, weight=1)
-        self._label(header, "MANCER / LEAD C1", size=19, weight="bold").grid(
-            row=0, column=0, sticky="w"
-        )
-        self._label(header, "CONTROLE DE ILUMINAÇÃO", size=9, color=MUTED).grid(
-            row=1, column=0, sticky="w", pady=(5, 0)
-        )
-        self.device_label = self._label(header, "Procurando mouse…", size=9, color=MUTED)
-        self.device_label.grid(row=0, column=1, rowspan=2, sticky="e")
 
-        body = tk.Frame(self.root, bg=BG, padx=28, pady=2)
-        body.grid(row=1, column=0, sticky="nsew")
-        body.grid_columnconfigure(0, minsize=245)
-        body.grid_columnconfigure(1, weight=1)
-        body.grid_rowconfigure(0, weight=1)
+        self._label(header, "MANCER", size=18, weight="bold").grid(row=0, column=0, sticky="w")
+        self._label(header, "Lead C1 · Controle Linux", size=10, color=MUTED).grid(
+            row=1, column=0, sticky="w", pady=(4, 0)
+        )
 
-        self._build_effects(body)
-        self._build_controls(body)
+        nav = tk.Frame(header, bg=BG)
+        nav.grid(row=0, column=1, rowspan=2, sticky="e")
+        self.lighting_tab = self._button(
+            nav, "Iluminação", lambda: self._show_tab("lighting"),
+            bg=ACCENT, fg=BG, active_bg="#ff665d", active_fg=BG, padx=16,
+        )
+        self.lighting_tab.grid(row=0, column=0, padx=(0, 8))
+        self.dpi_tab = self._button(
+            nav, "DPI · em pesquisa", lambda: self._show_tab("dpi"),
+            bg=PANEL, fg=DISABLED, state="disabled", padx=16,
+        )
+        self.dpi_tab.grid(row=0, column=1)
+
+        self.body = tk.Frame(self.root, bg=BG, padx=28)
+        self.body.grid(row=1, column=0, sticky="nsew")
+        self.body.grid_columnconfigure(0, minsize=246)
+        self.body.grid_columnconfigure(1, weight=1)
+        self.body.grid_rowconfigure(0, weight=1)
+        self._build_effects(self.body)
+        self._build_controls(self.body)
 
         footer = tk.Frame(self.root, bg=BG, padx=28, pady=18)
         footer.grid(row=2, column=0, sticky="ew")
         footer.grid_columnconfigure(0, weight=1)
         tk.Frame(footer, bg=LINE, height=1).grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 14))
-        self.status_label = self._label(footer, "Selecione um modo e aplique.", size=9, color=MUTED)
+        self.status_label = self._label(footer, "Selecione um efeito e aplique no mouse.", size=9, color=MUTED)
         self.status_label.grid(row=1, column=0, sticky="w")
-        self.apply_button = tk.Button(
-            footer,
-            text="APLICAR",
-            command=self._apply,
-            bg=ACCENT,
-            fg=BG,
-            activebackground="#d9ff85",
-            activeforeground=BG,
-            relief="flat",
-            bd=0,
-            padx=24,
-            pady=10,
-            cursor="hand2",
-            font=(FONT, 10, "bold"),
+        self.device_label = self._label(footer, "Verificando dispositivo…", size=9, color=MUTED)
+        self.device_label.grid(row=1, column=1, padx=(0, 20), sticky="e")
+        self.apply_button = self._button(
+            footer, "APLICAR", self._apply, bg=ACCENT, fg=BG,
+            active_bg="#ff665d", active_fg=BG, padx=23, pady=10,
         )
-        self.apply_button.grid(row=1, column=1, sticky="e")
+        self.apply_button.configure(font=(FONT, 10, "bold"))
+        self.apply_button.grid(row=1, column=2, sticky="e")
 
     def _build_effects(self, parent):
-        panel = tk.Frame(parent, bg=PANEL, highlightbackground=LINE, highlightthickness=1)
-        panel.grid(row=0, column=0, sticky="nsew", padx=(0, 16))
+        panel = self._panel(parent, row=0, column=0, sticky="nsew", padx=(0, 16))
         panel.grid_columnconfigure(0, weight=1)
-        self._label(panel, "EFEITO", size=9, color=MUTED, weight="bold").grid(
-            row=0, column=0, sticky="w", padx=18, pady=(18, 12)
+        self._label(panel, "EFEITOS", size=9, color=MUTED, weight="bold").grid(
+            row=0, column=0, sticky="w", padx=18, pady=(20, 13)
         )
 
         for row, (key, (name, description)) in enumerate(EFFECTS.items(), start=1):
-            button = tk.Button(
+            button = self._button(
                 panel,
-                text=name,
-                command=lambda effect=key: self._select_effect(effect),
+                f"{name}\n{description}",
+                lambda effect=key: self._select_effect(effect),
                 anchor="w",
-                justify="left",
-                bg=PANEL,
-                fg=TEXT,
-                activebackground="#151a14",
-                activeforeground=ACCENT,
-                relief="flat",
-                bd=0,
-                padx=18,
-                pady=8,
-                cursor="hand2",
-                font=(FONT, 10),
+                padx=13,
+                pady=10,
             )
-            button.grid(row=row, column=0, sticky="ew", padx=8, pady=2)
+            button.configure(justify="left", font=(FONT, 9))
+            button.grid(row=row, column=0, sticky="ew", padx=8, pady=3)
             self.effect_buttons[key] = button
 
+        tk.Frame(panel, bg=LINE, height=1).grid(row=7, column=0, sticky="ew", padx=16, pady=(17, 14))
         self._label(
             panel,
-            "Modos confirmados no mouse físico",
-            size=8,
-            color=MUTED,
-            wraplength=200,
-            justify="left",
-        ).grid(row=7, column=0, sticky="w", padx=18, pady=(16, 18))
-
-    def _build_controls(self, parent):
-        panel = tk.Frame(parent, bg=PANEL, highlightbackground=LINE, highlightthickness=1)
-        panel.grid(row=0, column=1, sticky="nsew")
-        panel.grid_columnconfigure(0, weight=1)
-
-        self._label(panel, "AJUSTES", size=9, color=MUTED, weight="bold").grid(
-            row=0, column=0, sticky="w", padx=22, pady=(18, 16)
-        )
-
-        self.effect_title = self._label(panel, "Fixo", size=22, weight="bold")
-        self.effect_title.grid(row=1, column=0, sticky="w", padx=22)
-
-        self.status_canvas = tk.Canvas(panel, height=42, bg=PANEL, highlightthickness=0)
-        self.status_canvas.grid(row=2, column=0, sticky="ew", padx=22, pady=(12, 18))
-
-        self.intensity_section = tk.Frame(panel, bg=PANEL)
-        self.intensity_section.grid(row=3, column=0, sticky="ew", padx=22, pady=(0, 18))
-        self.intensity_section.grid_columnconfigure(0, weight=1)
-        self._label(self.intensity_section, "INTENSIDADE", size=9, color=MUTED, weight="bold").grid(
-            row=0, column=0, sticky="w"
-        )
-        self.intensity_value = self._label(self.intensity_section, "255", size=10, color=ACCENT, weight="bold")
-        self.intensity_value.grid(row=0, column=1, sticky="e")
-        self.intensity_scale = tk.Canvas(
-            self.intensity_section,
-            height=32,
-            bg=PANEL,
-            highlightthickness=0,
-            takefocus=True,
-            cursor="hand2",
-        )
-        self.intensity_scale.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(7, 0))
-        self.intensity_scale.bind("<Configure>", lambda _event: self._draw_intensity())
-        self.intensity_scale.bind("<Button-1>", self._set_intensity_from_event)
-        self.intensity_scale.bind("<B1-Motion>", self._set_intensity_from_event)
-        self.intensity_scale.bind("<Left>", lambda _event: self._change_intensity(-1))
-        self.intensity_scale.bind("<Right>", lambda _event: self._change_intensity(1))
-        self.intensity_scale.bind("<Home>", lambda _event: self._set_intensity(0))
-        self.intensity_scale.bind("<End>", lambda _event: self._set_intensity(255))
-
-        self.speed_section = tk.Frame(panel, bg=PANEL)
-        self.speed_section.grid(row=4, column=0, sticky="ew", padx=22, pady=(0, 18))
-        self.speed_section.grid_columnconfigure(0, weight=1)
-        self._label(self.speed_section, "VELOCIDADE", size=9, color=MUTED, weight="bold").grid(
-            row=0, column=0, sticky="w"
-        )
-        speed_row = tk.Frame(self.speed_section, bg=PANEL)
-        speed_row.grid(row=1, column=0, sticky="ew", pady=(9, 0))
-        for index, speed in enumerate(("slow", "medium", "fast")):
-            speed_button = tk.Button(
-                speed_row,
-                text={"slow": "Lenta", "medium": "Média", "fast": "Rápida"}[speed],
-                command=lambda value=speed: self._select_speed(value),
-                relief="flat",
-                bd=0,
-                padx=12,
-                pady=8,
-                bg=BG,
-                fg=MUTED,
-                activebackground="#151a14",
-                activeforeground=ACCENT,
-                cursor="hand2",
-                font=(FONT, 9),
-            )
-            speed_button.grid(row=0, column=index, sticky="ew", padx=(0 if index == 0 else 6, 0))
-            speed_row.grid_columnconfigure(index, weight=1)
-            self.speed_buttons[speed] = speed_button
-
-        self.color_note = self._label(
-            panel,
-            "A cor personalizada não é enviada pelo protocolo capturado.",
+            "Os seis efeitos foram confirmados no Lead C1.",
             size=9,
             color=MUTED,
-            wraplength=420,
+            wraplength=195,
             justify="left",
+        ).grid(row=8, column=0, sticky="w", padx=18, pady=(0, 18))
+
+    def _build_controls(self, parent):
+        panel = self._panel(parent, row=0, column=1, sticky="nsew")
+        panel.grid_columnconfigure(0, weight=1)
+        panel.grid_rowconfigure(2, weight=1)
+
+        title_row = tk.Frame(panel, bg=PANEL, padx=22, pady=18)
+        title_row.grid(row=0, column=0, sticky="ew")
+        title_row.grid_columnconfigure(0, weight=1)
+        self._label(title_row, "ILUMINAÇÃO", size=9, color=MUTED, weight="bold").grid(
+            row=0, column=0, sticky="w"
         )
-        self.color_note.grid(row=5, column=0, sticky="w", padx=22, pady=(8, 0))
+        self.effect_title = self._label(title_row, "Fixo", size=16, weight="bold")
+        self.effect_title.grid(row=1, column=0, sticky="w", pady=(7, 0))
+
+        preview = tk.Frame(panel, bg=PANEL, padx=22)
+        preview.grid(row=1, column=0, sticky="ew")
+        preview.grid_columnconfigure(0, weight=1)
+        self.preview = tk.Canvas(preview, height=164, bg=BG, highlightthickness=1, highlightbackground=LINE)
+        self.preview.grid(row=0, column=0, sticky="ew")
+        self.preview.bind("<Configure>", lambda _event: self._draw_mouse())
+        self.preview_caption = self._label(
+            preview,
+            "Prévia gráfica do efeito · o app não lê o estado atual do LED",
+            size=8,
+            color=MUTED,
+        )
+        self.preview_caption.grid(row=1, column=0, sticky="w", pady=(8, 0))
+
+        controls = tk.Frame(panel, bg=PANEL, padx=22, pady=18)
+        controls.grid(row=2, column=0, sticky="new")
+        controls.grid_columnconfigure(0, weight=1)
+
+        self.intensity_section = tk.Frame(controls, bg=PANEL)
+        self.intensity_section.grid(row=0, column=0, sticky="ew", pady=(0, 17))
+        self.intensity_section.grid_columnconfigure(0, weight=1)
+        self._label(self.intensity_section, "BRILHO", size=9, color=MUTED, weight="bold").grid(
+            row=0, column=0, sticky="w"
+        )
+        self.intensity_value = self._label(self.intensity_section, "255 / 255", size=9, color=ACCENT, weight="bold")
+        self.intensity_value.grid(row=0, column=1, sticky="e")
+        self.intensity_scale = tk.Scale(
+            self.intensity_section,
+            from_=0,
+            to=255,
+            orient="horizontal",
+            variable=self.intensity,
+            command=self._on_intensity,
+            showvalue=False,
+            resolution=1,
+            sliderlength=16,
+            width=5,
+            bd=0,
+            highlightthickness=0,
+            troughcolor=LINE,
+            bg=PANEL,
+            fg=TEXT,
+            activebackground=ACCENT,
+            sliderrelief="flat",
+            relief="flat",
+            state="normal",
+        )
+        self.intensity_scale.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+
+        speed = tk.Frame(controls, bg=PANEL)
+        speed.grid(row=1, column=0, sticky="ew", pady=(0, 16))
+        speed.grid_columnconfigure(0, weight=1)
+        self._label(speed, "VELOCIDADE", size=9, color=MUTED, weight="bold").grid(
+            row=0, column=0, sticky="w"
+        )
+        speed_row = tk.Frame(speed, bg=PANEL)
+        speed_row.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+        for index, value in enumerate(("slow", "medium", "fast")):
+            label = {"slow": "Lenta", "medium": "Média", "fast": "Rápida"}[value]
+            button = self._button(
+                speed_row, label, lambda selected=value: self._select_speed(selected),
+                bg=BG, fg=MUTED, active_bg=PANEL_ALT, active_fg=TEXT, padx=10, pady=8,
+            )
+            button.configure(font=(FONT, 9))
+            button.grid(row=0, column=index, sticky="ew", padx=(0 if index == 0 else 6, 0))
+            speed_row.grid_columnconfigure(index, weight=1)
+            self.speed_buttons[value] = button
+
+        color_card = tk.Frame(controls, bg=PANEL_ALT, highlightbackground=LINE, highlightthickness=1)
+        color_card.grid(row=2, column=0, sticky="ew")
+        color_card.grid_columnconfigure(0, weight=1)
+        self._label(color_card, "COR PERSONALIZADA", size=9, color=DISABLED, weight="bold").grid(
+            row=0, column=0, sticky="w", padx=12, pady=(11, 5)
+        )
+        self._label(
+            color_card,
+            "O launcher não envia RGB ao Lead C1 nas capturas. Este controle fica indisponível até o protocolo ser confirmado.",
+            size=8,
+            color=MUTED,
+            wraplength=520,
+            justify="left",
+        ).grid(row=1, column=0, sticky="w", padx=12, pady=(0, 11))
 
     def _select_effect(self, effect):
         self.effect.set(effect)
@@ -226,93 +269,71 @@ class MancerLightingApp:
         self.speed.set(speed)
         self._update_controls()
 
-    def _set_intensity(self, value):
-        if self.effect.get() not in mancer_ctl.INTENSITY_EFFECTS:
-            return
-        self.intensity.set(max(0, min(255, int(value))))
-        self.intensity_value.configure(text=str(self.intensity.get()))
-        self._draw_intensity()
-        self._draw_status()
-
-    def _change_intensity(self, delta):
-        if self.effect.get() in mancer_ctl.INTENSITY_EFFECTS:
-            self._set_intensity(self.intensity.get() + delta * 5)
-        return "break"
-
-    def _set_intensity_from_event(self, event):
-        if self.effect.get() not in mancer_ctl.INTENSITY_EFFECTS:
-            return
-        width = max(1, self.intensity_scale.winfo_width() - 16)
-        value = round((event.x - 8) * 255 / width)
-        self.intensity_scale.focus_set()
-        self._set_intensity(value)
-
-    def _draw_intensity(self):
-        canvas = self.intensity_scale
-        canvas.delete("all")
-        width = max(1, canvas.winfo_width() - 16)
-        enabled = self.effect.get() in mancer_ctl.INTENSITY_EFFECTS
-        x0, x1 = 8, width + 8
-        y = 15
-        color = ACCENT if enabled else LINE
-        canvas.create_rectangle(x0, y - 2, x1, y + 2, fill=LINE, outline="")
-        if enabled:
-            filled = x0 + round(width * self.intensity.get() / 255)
-            canvas.create_rectangle(x0, y - 2, filled, y + 2, fill=ACCENT, outline="")
-            canvas.create_rectangle(filled - 5, y - 7, filled + 5, y + 7, fill=ACCENT, outline="")
-        else:
-            canvas.create_rectangle(x0, y - 2, x1, y + 2, fill=color, outline="")
+    def _on_intensity(self, value):
+        self.intensity_value.configure(text=f"{int(float(value))} / 255")
+        self._draw_mouse()
 
     def _update_controls(self):
         effect = self.effect.get()
-        name, description = EFFECTS[effect]
+        name, _description = EFFECTS[effect]
         self.effect_title.configure(text=name)
+
         for key, button in self.effect_buttons.items():
             selected = key == effect
             button.configure(
-                fg=ACCENT if selected else TEXT,
-                bg="#151a14" if selected else PANEL,
-                font=(FONT, 10, "bold" if selected else "normal"),
+                fg=TEXT if selected else MUTED,
+                bg=PANEL_ALT if selected else PANEL,
+                font=(FONT, 9, "bold" if selected else "normal"),
+                highlightbackground=ACCENT if selected else PANEL,
+                highlightthickness=2 if selected else 0,
             )
 
         has_intensity = effect in mancer_ctl.INTENSITY_EFFECTS
         has_speed = effect in mancer_ctl.SPEED_FIELDS
-        self.intensity_value.configure(fg=ACCENT if has_intensity else MUTED)
-        self._draw_intensity()
-        for speed, button in self.speed_buttons.items():
-            selected = self.speed.get() == speed
+        self.intensity_scale.configure(state="normal" if has_intensity else "disabled")
+        self.intensity_value.configure(
+            text=f"{self.intensity.get()} / 255",
+            fg=ACCENT if has_intensity else DISABLED,
+        )
+        for key, button in self.speed_buttons.items():
+            selected = self.speed.get() == key and has_speed
             button.configure(
-                fg=ACCENT if selected and has_speed else MUTED,
-                bg="#151a14" if selected and has_speed else BG,
                 state="normal" if has_speed else "disabled",
+                fg=ACCENT if selected else MUTED if has_speed else DISABLED,
+                bg=PANEL_ALT if selected else BG,
             )
-        self.color_note.configure(
-            text=f"{description}. Cor personalizada não foi encontrada nos relatórios."
-        )
-        self._draw_status()
+        self._draw_mouse()
 
-    def _draw_status(self):
-        canvas = self.status_canvas
+    def _draw_mouse(self):
+        canvas = self.preview
+        if not canvas.winfo_exists():
+            return
         canvas.delete("all")
-        canvas.update_idletasks()
         width = max(canvas.winfo_width(), 300)
-        has_intensity = self.effect.get() in mancer_ctl.INTENSITY_EFFECTS
-        value = self.intensity.get() if has_intensity else 255
-        canvas.create_rectangle(0, 18, width, 30, fill=LINE, outline="")
-        lit = round((width - 2) * value / 255)
-        if self.effect.get() != "off" and lit > 0:
-            canvas.create_rectangle(1, 19, lit, 29, fill=ACCENT, outline="")
-        canvas.create_text(
-            0,
-            2,
-            anchor="nw",
-            text="PRÉVIA  /  LED APAGADO" if self.effect.get() == "off" else (
-                f"PRÉVIA  /  BRILHO  {value:03d} / 255"
-                if has_intensity else "PRÉVIA  /  EFEITO ATIVO"
-            ),
-            fill=MUTED if self.effect.get() == "off" else ACCENT,
-            font=(FONT, 8, "bold"),
-        )
+        height = max(canvas.winfo_height(), 130)
+        cx, cy = width // 2, height // 2 + 2
+        scale = min(width / 430, height / 160)
+        half_w, half_h = 42 * scale, 65 * scale
+        outline = "#555a53"
+        fill = "#20231f"
+        lit = ACCENT if self.effect.get() != "off" and self.intensity.get() > 0 else "#3c403a"
+        canvas.create_oval(cx - half_w, cy - half_h, cx + half_w, cy + half_h, fill=fill, outline=outline, width=2)
+        canvas.create_rectangle(cx - 1, cy - half_h + 5, cx + 1, cy - 13 * scale, fill=outline, outline="")
+        canvas.create_oval(cx - 6 * scale, cy - half_h + 13, cx + 6 * scale, cy - 25 * scale, fill="#393d37", outline=outline)
+        canvas.create_line(cx - 24 * scale, cy - 20 * scale, cx - 24 * scale, cy + 32 * scale, fill=lit, width=3)
+        canvas.create_line(cx + 24 * scale, cy - 20 * scale, cx + 24 * scale, cy + 32 * scale, fill=lit, width=3)
+        canvas.create_line(cx, cy - half_h + 7, cx, cy - 17 * scale, fill=outline, width=1)
+        canvas.create_text(16, 14, anchor="nw", text="LEAD C1", fill=MUTED, font=(FONT, 8, "bold"))
+        canvas.create_text(width - 16, 14, anchor="ne", text="PRÉVIA", fill=MUTED, font=(FONT, 8, "bold"))
+
+    def _show_tab(self, name):
+        if name == "dpi":
+            self.status_label.configure(
+                text="DPI ainda sem relatório decodificado; os controles não são enviados ao mouse.",
+                fg=MUTED,
+            )
+        else:
+            self.status_label.configure(text="Selecione um efeito e aplique no mouse.", fg=MUTED)
 
     def _refresh_device(self):
         nodes = mancer_ctl.find_mouse_hidraw()
@@ -322,14 +343,15 @@ class MancerLightingApp:
             self.device_label.configure(text="MOUSE NÃO ENCONTRADO", fg="#ff665c")
 
     def _apply(self):
+        effect = self.effect.get()
         try:
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
                 mancer_ctl.apply_effect(
                     mancer_ctl.find_mouse_hidraw(),
-                    self.effect.get(),
-                    self.intensity.get() if self.effect.get() in mancer_ctl.INTENSITY_EFFECTS else None,
-                    self.speed.get() if self.effect.get() in mancer_ctl.SPEED_FIELDS else None,
+                    effect,
+                    self.intensity.get() if effect in mancer_ctl.INTENSITY_EFFECTS else None,
+                    self.speed.get() if effect in mancer_ctl.SPEED_FIELDS else None,
                 )
         except (OSError, RuntimeError) as exc:
             self.status_label.configure(text=f"Falha ao aplicar: {exc}", fg="#ff665c")
@@ -337,7 +359,7 @@ class MancerLightingApp:
             return
 
         self.status_label.configure(
-            text=f"{EFFECTS[self.effect.get()][0]} aplicado; 5 relatórios enviados.",
+            text=f"{EFFECTS[effect][0]} enviado. Confira a iluminação no mouse.",
             fg=ACCENT,
         )
         self._refresh_device()
