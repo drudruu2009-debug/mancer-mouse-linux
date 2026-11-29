@@ -50,11 +50,13 @@ Os bytes abaixo são os valores observados nos índices 11–13 do buffer de 65 
 
 No slider Neon, a posição máxima mudou o segundo byte de `10` para `01`. Ainda não mapeamos a escala completa, então ela não é exposta como parâmetro.
 
-O pacote também traz controles RGB e opções de cor fixa/cíclica que ficam ocultos no layout padrão deste modelo. Na cópia instrumentada, os controles RGB foram exibidos e o valor `12, 34, 56` foi salvo no arquivo local de perfil. Ao aplicar Standard e Neon, porém, os blocos HID capturados mantiveram os mesmos dados de cor. A gravação no arquivo local não revela como uma cor personalizada chegaria ao mouse; por isso, RGB personalizado continua fora do controlador.
+O pacote contém controles genéricos de cor e opções fixa/cíclica ocultos no layout padrão deste modelo. Na cópia instrumentada, a paleta mudou o valor local de `77, 255, 38` para `100, 216, 74`. Ao aplicar Standard com cada cor, o bloco HID 4 manteve os mesmos três bytes de modo (`01 FF 02`), e os demais relatórios também não mudaram. Isso mostra que, nesse caminho e nesse efeito, o seletor altera o perfil local, mas a cor não segue para o mouse.
+
+O resultado combina com a documentação do Lead C1, que lista cinco modos RGB e não descreve ajuste de cor personalizada: [página do produto](https://mancer.com.br/p/mouse-gamer-mancer-lead-c1-rgb-12400dpi-7-botoes-preto-mcr-ldc1-rgb01/) e [manual](https://drivers.pichau.com.br/mancer/manual/MCR-LDC1-RGB01.pdf). Esses dados não provam que nenhum comando RGB exista, mas não há base para expor cor personalizada no controlador.
 
 ## O que foi validado
 
-O script reproduz a sequência oficial com os tamanhos corretos e encontra os dois nós HID pelo dispositivo. A sequência `Off` foi enviada ao mouse físico; depois, cada chamada `HIDIOCSFEATURE` retornou o comprimento esperado. Um replay anterior usou `Standard` e também retornou os comprimentos esperados. Isso confirma que o kernel aceitou os relatórios. Não houve leitura de resposta nem confirmação visual independente da iluminação.
+O script reproduz a sequência oficial com os tamanhos corretos e encontra os dois nós HID pelo dispositivo. No mouse conectado, `Off`, `Neon` e `Standard` foram enviados em testes; cada chamada `HIDIOCSFEATURE` retornou o comprimento esperado. O último teste restaurou `Standard`. Isso confirma que o kernel aceitou os relatórios, mas não substitui a confirmação visual da iluminação: não houve leitura de resposta nem captura independente do LED.
 
 O GET ainda retorna `EPIPE` nesta máquina. Essa consulta não é necessária para reproduzir os SET capturados. O código antigo de cifra V11 e os opcodes curtos `0x09`–`0x0C` foram removidos do caminho de escrita: não aparecem como protocolo confirmado nas capturas.
 

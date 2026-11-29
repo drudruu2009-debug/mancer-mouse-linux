@@ -4,9 +4,9 @@ Controlador Linux para a iluminação do Mancer Lead C1 RGB (`MCR-LDC1-RGB01`). 
 
 ## Progresso do projeto
 
-**Progresso geral: 79%** (78,75% pela soma ponderada, arredondado).
+**Progresso geral: 80%** (80,25% pela soma ponderada, arredondado).
 
-`████████████████░░░░` 79%
+`████████████████░░░░` 80%
 
 O total é calculado pela contribuição de cada etapa: peso no projeto × percentual concluído. Assim, os avanços menores atualizam a barra geral.
 
@@ -16,10 +16,10 @@ O total é calculado pela contribuição de cada etapa: peso no projeto × perce
 | Captura do configurador oficial e decodificação dos relatórios | 25% | 100% | 25 pp |
 | Controlador Linux para os cinco modos de iluminação | 25% | 100% | 25 pp |
 | Replay no mouse físico | 15% | 75% | 11,25 pp |
-| RGB personalizado e escala dos sliders | 10% | 25% | 2,5 pp |
+| Investigação de RGB personalizado e escala dos sliders | 10% | 40% | 4 pp |
 | DPI, macros e polling rate | 10% | 0% | 0 pp |
 
-O replay dos cinco modos foi aceito pelo `ioctl`; falta uma confirmação visual independente. O perfil local também guardou um valor RGB de teste, mas ainda não encontramos os bytes que levariam essa cor ao mouse. Os critérios e as lacunas estão detalhados em [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
+O mouse aceitou os relatórios de Neon e Standard, e voltou a Standard no fim do teste. Ainda falta confirmação visual independente. Na cópia isolada do configurador, duas cores diferentes alteraram o perfil local, mas geraram os mesmos bytes HID em Standard. Até agora, não há evidência de que o Lead C1 aceite RGB personalizado; os detalhes e limites estão em [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
 
 ## Modos disponíveis
 
@@ -61,7 +61,7 @@ O GET pode retornar `EPIPE` neste dispositivo; os modos de iluminação usam a s
 
 A captura mostrou os bytes reais enviados pelo configurador para Off, Standard, Breathing DPI, Cycle Breathing e Neon. Esses modos foram reproduzidos por `hidraw`, e o kernel aceitou todos os relatórios com os comprimentos esperados. A documentação do protocolo e os limites conhecidos estão em [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
 
-Cor RGB personalizada, DPI, macros, polling rate e escala completa dos sliders ainda não foram decodificados. O controlador não usa a hipótese antiga da cifra V11.
+Os controles de RGB personalizado e a escala completa dos sliders seguem sem protocolo confirmado. DPI, macros e polling rate também não foram decodificados. O controlador não usa a hipótese antiga da cifra V11.
 
 ## Licença
 
