@@ -14,6 +14,7 @@ import json
 import os
 import sys
 import time
+import re
 from pathlib import Path
 
 VID, PID = 0x04D9, 0xA09E
@@ -157,17 +158,27 @@ EFFECT_MAP = {"steady": 1, "slow": 2, "medium": 3, "fast": 4}
 BRIGHT_MAP = {"off": 1, "low": 2, "medium": 3, "high": 4}
 
 
+def parse_color(value: str):
+    hx = value[1:] if value.startswith('#') else value
+    if re.fullmatch(r'[0-9a-fA-F]{6}', hx) is None:
+        raise argparse.ArgumentTypeError('Use 6 dígitos hexadecimais, por exemplo FF0088.')
+    return tuple(bytes.fromhex(hx))
+
+
 def main():
     assert self_test(), "Cipher V11 self-test failed!"
     parser = argparse.ArgumentParser(description="Mancer / Holtek 04d9:a09e RGB & DPI Controller")
     parser.add_argument("--self-test", action="store_true", help="Run cipher test vectors only")
     parser.add_argument("--probe", action="store_true", help="Read-only dump of hidraw0 and hidraw1 Feature Reports")
-    parser.add_argument("--color", type=str, help="Hex RGB color e.g. FF0000 or 00FF88")
+    parser.add_argument("--color", type=parse_color, metavar="RRGGBB", help="Cor RGB hexadecimal (ex.: FF0088)")
     parser.add_argument("--effect", choices=list(EFFECT_MAP.keys()), help="LED effect mode")
     parser.add_argument("--brightness", choices=list(BRIGHT_MAP.keys()), help="LED brightness level")
     parser.add_argument("--dpi", type=int, choices=range(1, 8), help="DPI stage (1..7)")
     parser.add_argument("--demo", action="store_true", help="Cycle RGB colors live on the mouse")
     args = parser.parse_args()
+    requested_action = args.probe or args.color is not None or args.effect or args.brightness or args.dpi is not None or args.demo
+    if not (args.self_test or requested_action):
+        parser.error("informe uma ação: --probe, --color, --effect, --brightness, --dpi ou --demo")
 
     if args.self_test:
         print("Self-test EncodeSecrecy_V11 OK!")
@@ -183,19 +194,22 @@ def main():
         return
 
     p1 = nodes.get("if01_rid1_7b")
+    if p1 is None:
+        print("ERRO: interface HID de controle não encontrada; use --probe para inspecionar.", file=sys.stderr)
+        sys.exit(2)
     fd1 = os.open(p1, os.O_RDWR | os.O_NONBLOCK)
     try:
         if args.color:
-            hx = args.color.lstrip("#")
-            r, g, b = int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)
+            r, g, b = args.color
+            hx = f"{r:02X}{g:02X}{b:02X}"
             # Note Holtek wire order: 0x0A, G, R, B!
             ret, plain, wire = send_v11_cmd(fd1, 0x01, 0x0A, g, r, b)
-            print(f"[RGB] Cor #{hx.upper()} enviada! plain={plain.hex(' ')} -> scrambled={wire.hex(' ')} (ret={ret})")
+            print(f"[RGB] Cor #{hx} escrita no relatório HID! plain={plain.hex(' ')} -> scrambled={wire.hex(' ')} (ret={ret})")
 
         if args.effect:
             lvl = EFFECT_MAP[args.effect]
             ret, plain, wire = send_v11_cmd(fd1, 0x01, 0x0B, lvl, 0, 0)
-            print(f"[EFFECT] {args.effect} (lvl={lvl}) enviado! plain={plain.hex(' ')} -> scrambled={wire.hex(' ')}")
+            print(f"[EFFECT] {args.effect} (lvl={lvl}) escrito no relatório HID! plain={plain.hex(' ')} -> scrambled={wire.hex(' ')}")
 
         if args.brightness:
             lvl = BRIGHT_MAP[args.brightness]
@@ -204,7 +218,7 @@ def main():
 
         if args.dpi:
             ret, plain, wire = send_v11_cmd(fd1, 0x01, 0x09, args.dpi, 0, 0)
-            print(f"[DPI] Stage {args.dpi} enviado! plain={plain.hex(' ')} -> scrambled={wire.hex(' ')}")
+            print(f"[DPI] Stage {args.dpi} escrito no relatório HID! plain={plain.hex(' ')} -> scrambled={wire.hex(' ')}")
 
         if args.demo:
             send_v11_cmd(fd1, 0x01, 0x0B, 1, 0, 0)  # steady
