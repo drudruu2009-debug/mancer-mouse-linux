@@ -73,6 +73,12 @@ Capturei os seis modos no configurador isolado, com uma DLL que registra os rela
 
 O primeiro teste híbrido de Neon usou o prefixo estimado `01 AA 05 FF 06 00 01 03` e não mudou a iluminação. Depois da captura, enviei o seletor exato `01 AA 05 FD 06 00 01 03` junto com o bloco 4 Neon do Mancer e o bloco 5 Mancer. Os cinco `HIDIOCSFEATURE` retornaram os comprimentos esperados, e o usuário confirmou que a iluminação mudou.
 
+Também enviei o seletor EvoFox DPI Breathing (`01 AA 02 FD 02 00 01 03`) com o bloco 4 Mancer (`02 01 02` nos índices 11–13) e o bloco 5 Mancer. Os cinco relatórios foram aceitos, e o usuário confirmou que a luz passou a pulsar.
+
+Para Cycle Breathing, usei o seletor EvoFox `01 AA 03 FD 02 00 01 03`, os bytes Mancer `02 01 03` no bloco 4 e o bloco 5 Mancer. Os cinco relatórios foram aceitos; o usuário confirmou que a iluminação passou a alternar as cores.
+
+O seletor `DPI normally on` (`01 AA 01 FD 00 00 01 03`) com os bytes Standard do Mancer (`01 FF 02`) deixou o LED fixo. Já o seletor Off (`01 AA 00 FD 00 00 01 03`) com os bytes Off (`00 00 00`) apagou a iluminação. Os cinco relatórios foram aceitos nos dois testes.
+
 ## Perfil Wave reproduzido
 
 Após a captura, enviei ao Lead C1 a sequência Wave do EvoFox, mantendo o bloco 5 (mapeamento de botões) capturado do Mancer:
@@ -91,9 +97,21 @@ O resultado visual confirmou o efeito Wave nesta unidade; isso não confirma RGB
 
 O perfil Neon usa o seletor EvoFox capturado (`01 AA 05 FD 06 00 01 03`), os bytes Neon do bloco 4 Mancer (`03 10 00` nos índices 11–13) e o bloco 5 Mancer. Os cinco relatórios foram aceitos por `HIDIOCSFEATURE`, e o usuário confirmou que a iluminação mudou. O comando é `./mancer_ctl.py --effect neon`.
 
+## Perfil DPI Breathing híbrido reproduzido
+
+O perfil DPI Breathing usa o seletor EvoFox capturado (`01 AA 02 FD 02 00 01 03`), os bytes de pulsação do bloco 4 Mancer (`02 01 02` nos índices 11–13) e o bloco 5 Mancer. Os cinco relatórios foram aceitos por `HIDIOCSFEATURE`, e o usuário confirmou o efeito pulsante. O comando é `./mancer_ctl.py --effect breathing-dpi`.
+
+## Perfil Cycle Breathing híbrido reproduzido
+
+O perfil Cycle Breathing usa o seletor EvoFox capturado (`01 AA 03 FD 02 00 01 03`), os bytes do modo no bloco 4 Mancer (`02 01 03` nos índices 11–13) e o bloco 5 Mancer. Os cinco relatórios foram aceitos por `HIDIOCSFEATURE`, e o usuário confirmou o ciclo de cores. O comando é `./mancer_ctl.py --effect cycle-breathing`.
+
+## Perfis Standard e Off híbridos reproduzidos
+
+`standard` usa o seletor EvoFox DPI normally on (`01 AA 01 FD 00 00 01 03`) com os bytes Mancer `01 FF 02`; a luz ficou fixa. `off` usa o seletor EvoFox Off (`01 AA 00 FD 00 00 01 03`) com os bytes Mancer `00 00 00`; a luz apagou. Ambos preservam o bloco 5 Mancer e usam os comandos `./mancer_ctl.py --effect standard` e `./mancer_ctl.py --effect off`.
+
 ## O que foi validado
 
-O script encontra os dois nós HID e envia os relatórios com os comprimentos capturados. `Off` e `Standard` do Mancer retornaram os comprimentos esperados em `HIDIOCSFEATURE`, mas não alteraram a iluminação. A primeira tentativa de Neon, com o prefixo estimado, também não teve efeito. Wave e Neon com o seletor EvoFox exato mudaram a iluminação, segundo a confirmação visual do usuário. O retorno bem-sucedido do `ioctl` comprova o transporte USB; a confirmação visual é a evidência de que esses dois perfis funcionaram.
+O script encontra os dois nós HID e envia os relatórios com os comprimentos capturados. Os seletores EvoFox exatos funcionaram para os seis modos e tiveram confirmação visual do usuário. Os primeiros testes de Off e Standard com o prefixo Mancer não alteraram a luz; a primeira tentativa de Neon também falhou porque usou `FF` no seletor em vez do `FD` capturado. O retorno bem-sucedido do `ioctl` comprova o transporte USB; a observação do usuário confirma o efeito físico.
 
 O GET ainda retorna `EPIPE` nesta máquina. Essa consulta não é necessária para reproduzir os SET capturados. O código antigo de cifra V11 e os opcodes curtos `0x09`–`0x0C` foram removidos do caminho de escrita: não aparecem como protocolo confirmado nas capturas.
 
@@ -110,12 +128,12 @@ O GET ainda retorna `EPIPE` nesta máquina. Essa consulta não é necessária pa
 ./mancer_ctl.py --effect wave
 ```
 
-Os quatro comandos diretos do Mancer gravam o perfil completo porque o aplicativo oficial envia as sete chamadas em conjunto. `wave` e `neon` usam a sequência alternativa de cinco chamadas documentada acima. Se o usuário sem privilégios não puder abrir os nós, aplique as regras udev incluídas no repositório e reconecte o mouse.
+Todos os seis modos enviam a sequência de cinco chamadas descrita acima. O script localiza as interfaces pelo VID/PID. Se o usuário sem privilégios não puder abrir os nós, aplique as regras udev incluídas no repositório e reconecte o mouse.
 
 ## Lacunas restantes
 
 - Codificação dos controles de cor personalizados.
 - Escala completa dos sliders de intensidade/pulsação.
 - Semântica dos demais bytes do perfil e associação exata a opções avançadas.
-- Leitura de retorno do dispositivo e confirmação visual dos outros efeitos.
+- Leitura de retorno do dispositivo; o GET ainda retorna `EPIPE` nesta máquina.
 - DPI, polling rate, macros e gravação de firmware não foram capturados nem implementados.

@@ -24,15 +24,7 @@ def HIDIOCGFEATURE(length):
     return _ioc(3, "H", 0x07, length)
 
 
-# Exact reports captured from the Mancer configurator's SetHIDFeature calls.
-# The vendor wrapper forwards these buffers directly to HidD_SetFeature.
-REPORT_PREFIX = bytes.fromhex("01 aa cc ee dd 00 01 03")
-REPORT_START = bytes.fromhex("01 aa cc ee dd 02 00 00")
-PROFILE_INIT = bytes.fromhex(
-    "00 00 03 05 f0 81 f0" + " 00" * 58
-)
-PROFILE_MARKER_4 = bytes.fromhex("01 aa cc ee dd 04 00 00")
-PROFILE_MARKER_5 = bytes.fromhex("01 aa cc ee dd 05 00 00")
+# Profile blocks captured from the Mancer configurator.
 PROFILE_BLOCK_4 = bytes.fromhex(
     "00 d0 02 0a 0a 19 19 06 02 fa 03 00 00 00 3c 09 "
     "09 0a e2 19 19 01 1e 0f 01 08 10 18 30 60 7e 7e 7c f0 "
@@ -46,10 +38,16 @@ PROFILE_BLOCK_5 = bytes.fromhex(
     "e0 07 e3 08 e3 09 e3 3d e2 00 00"
 )
 
-# EvoFox Wave and Neon use different selectors from the Mancer profiles.
-# These hybrids keep the Mancer button map (block 5) unchanged.
+# These EvoFox selectors work with the corresponding Mancer profile data.
+# The hybrid profiles keep the Mancer button map (block 5) unchanged.
 WAVE_PREFIX = bytes.fromhex("01 aa 04 fd 06 00 01 03")
-NEON_PREFIX = bytes.fromhex("01 aa 05 fd 06 00 01 03")
+EVOFOX_PREFIXES = {
+    "off": bytes.fromhex("01 aa 00 fd 00 00 01 03"),
+    "breathing-dpi": bytes.fromhex("01 aa 02 fd 02 00 01 03"),
+    "cycle-breathing": bytes.fromhex("01 aa 03 fd 02 00 01 03"),
+    "neon": bytes.fromhex("01 aa 05 fd 06 00 01 03"),
+    "standard": bytes.fromhex("01 aa 01 fd 00 00 01 03"),
+}
 WAVE_PROFILE_BLOCK_4 = bytes.fromhex(
     "00 d0 02 0a 0a 19 19 07 02 fa 03 02 03 02 3c 09 09 0a "
     "e2 19 19 01 1e e0 01 09 12 24 37 4a 4a 91 8c f0 00 f1 00 "
@@ -175,29 +173,20 @@ def apply_effect(nodes, effect):
     fd_control = os.open(control, os.O_RDWR | os.O_NONBLOCK)
     fd_profile = os.open(profile, os.O_RDWR | os.O_NONBLOCK)
     try:
-        if effect in ("wave", "neon"):
-            prefix = WAVE_PREFIX if effect == "wave" else NEON_PREFIX
-            block4 = bytearray(
-                WAVE_PROFILE_BLOCK_4 if effect == "wave" else PROFILE_BLOCK_4
-            )
-            if effect == "neon":
-                block4[11:14] = bytes(EFFECT_FIELDS["neon"])
+        if effect != "wave" and effect not in EVOFOX_PREFIXES:
+            raise RuntimeError(f"modo desconhecido: {effect}")
 
-            _set_feature(fd_control, prefix)
-            _set_feature(fd_control, bytes.fromhex("01 aa 00 00 00 04 00 00"))
-            _set_feature(fd_profile, block4)
-            _set_feature(fd_control, bytes.fromhex("01 aa 00 00 00 05 00 00"))
-            _set_feature(fd_profile, PROFILE_BLOCK_5)
-            return
+        prefix = WAVE_PREFIX if effect == "wave" else EVOFOX_PREFIXES[effect]
+        block4 = bytearray(
+            WAVE_PROFILE_BLOCK_4 if effect == "wave" else PROFILE_BLOCK_4
+        )
+        if effect in EVOFOX_PREFIXES:
+            block4[11:14] = bytes(EFFECT_FIELDS[effect])
 
-        block4 = bytearray(PROFILE_BLOCK_4)
-        block4[11:14] = bytes(EFFECT_FIELDS[effect])
-        _set_feature(fd_control, REPORT_PREFIX)
-        _set_feature(fd_control, REPORT_START)
-        _set_feature(fd_profile, PROFILE_INIT)
-        _set_feature(fd_control, PROFILE_MARKER_4)
+        _set_feature(fd_control, prefix)
+        _set_feature(fd_control, bytes.fromhex("01 aa 00 00 00 04 00 00"))
         _set_feature(fd_profile, block4)
-        _set_feature(fd_control, PROFILE_MARKER_5)
+        _set_feature(fd_control, bytes.fromhex("01 aa 00 00 00 05 00 00"))
         _set_feature(fd_profile, PROFILE_BLOCK_5)
     finally:
         os.close(fd_profile)
@@ -211,7 +200,7 @@ def main():
     parser.add_argument(
         "--effect",
         choices=(*EFFECT_FIELDS, "wave"),
-        help="Aplica modo Mancer ou perfil Wave/Neon do EvoFox, confirmado no mouse",
+        help="Aplica um dos seis modos confirmados fisicamente no mouse",
     )
     args = parser.parse_args()
     if not (args.describe or args.probe or args.effect):
