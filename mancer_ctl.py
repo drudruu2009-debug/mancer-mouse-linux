@@ -4,8 +4,10 @@
 import argparse
 import fcntl
 import glob
+import json
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -39,7 +41,7 @@ PROFILE_BLOCK_5 = bytes.fromhex(
 )
 
 # These EvoFox selectors work with the corresponding Mancer profile data.
-# The hybrid profiles keep the Mancer button map (block 5) unchanged.
+# The eight RGB triplets in block 5 also hold the per-stage DPI colors.
 WAVE_PREFIX = bytes.fromhex("01 aa 04 fd 06 00 01 03")
 EVOFOX_PREFIXES = {
     "off": bytes.fromhex("01 aa 00 fd 00 00 01 03"),
@@ -55,6 +57,14 @@ SPEED_FIELDS = {
     "wave": {"slow": 0x0C, "medium": 0x06, "fast": 0x05},
 }
 INTENSITY_EFFECTS = {"standard", "neon", "wave"}
+DPI_REPORT_START = 25
+DPI_STAGE_COUNT = 8
+DPI_COLOR_REPORT_START = 25
+DPI_COLOR_REPORT_STRIDE = 3
+DPI_MIN = 200
+DPI_MAX = 12400
+DPI_CAPTURE_MAX = 12600
+DPI_STATE_VERSION = 1
 WAVE_PROFILE_BLOCK_4 = bytes.fromhex(
     "00 d0 02 0a 0a 19 19 07 02 fa 03 02 03 02 3c 09 09 0a "
     "e2 19 19 01 1e e0 01 09 12 24 37 4a 4a 91 8c f0 00 f1 00 "
@@ -181,7 +191,171 @@ def parse_intensity(value):
     return intensity
 
 
-def apply_effect(nodes, effect, intensity=None, speed=None):
+def parse_dpi_setting(value):
+    try:
+        stage_text, dpi_text = value.split("=", 1)
+        stage = int(stage_text)
+        dpi = int(dpi_text)
+    except (ValueError, TypeError) as exc:
+        raise argparse.ArgumentTypeError("use ETAPA=DPI, por exemplo 1=800") from exc
+    if not 1 <= stage <= DPI_STAGE_COUNT:
+        raise argparse.ArgumentTypeError("a etapa deve estar entre 1 e 8")
+    if not DPI_MIN <= dpi <= DPI_MAX or dpi % 100:
+        raise argparse.ArgumentTypeError("use um valor de 200 a 12400, em passos de 100 DPI")
+    return stage - 1, dpi
+
+
+def parse_dpi_color(value):
+    try:
+        stage_text, color_text = value.split("=", 1)
+        stage = int(stage_text)
+        color_text = color_text.removeprefix("#")
+        if len(color_text) != 6:
+            raise ValueError
+        color = tuple(bytes.fromhex(color_text))
+    except (ValueError, TypeError) as exc:
+        raise argparse.ArgumentTypeError(
+            "use ETAPA=#RRGGBB, por exemplo 1=#FF3B30"
+        ) from exc
+    if not 1 <= stage <= DPI_STAGE_COUNT:
+        raise argparse.ArgumentTypeError("a etapa deve estar entre 1 e 8")
+    return stage - 1, color
+
+
+def validate_dpi_settings(settings):
+    if settings is None:
+        return
+    for stage, dpi in settings.items():
+        if not 0 <= stage < DPI_STAGE_COUNT:
+            raise RuntimeError("as etapas de DPI vão de 1 a 8")
+        if not DPI_MIN <= dpi <= DPI_MAX or dpi % 100:
+            raise RuntimeError("DPI deve ficar entre 200 e 12400, em passos de 100")
+
+
+def validate_dpi_colors(settings):
+    if settings is None:
+        return
+    for stage, color in settings.items():
+        if not 0 <= stage < DPI_STAGE_COUNT:
+            raise RuntimeError("as etapas de cor vão de 1 a 8")
+        if (
+            not isinstance(color, (tuple, list))
+            or len(color) != 3
+            or any(isinstance(channel, bool) or not isinstance(channel, int) or not 0 <= channel <= 255 for channel in color)
+        ):
+            raise RuntimeError("cada cor deve conter três canais RGB entre 0 e 255")
+
+
+def _dpi_state_path():
+    config_home = os.environ.get("XDG_CONFIG_HOME")
+    base = Path(config_home) if config_home else Path.home() / ".config"
+    return base / "mancer-mouse-linux" / "profile.json"
+
+
+def _read_profile_state():
+    try:
+        state = json.loads(_dpi_state_path().read_text(encoding="utf-8"))
+        if isinstance(state, dict) and state.get("version") == DPI_STATE_VERSION:
+            return state
+    except (OSError, json.JSONDecodeError, TypeError):
+        pass
+    return {}
+
+
+def last_effect():
+    effect = _read_profile_state().get("last_effect")
+    if effect in (*EVOFOX_PREFIXES, "wave"):
+        return effect
+    return "standard"
+
+
+def dpi_stage_values():
+    """Return the last locally sent DPI values, or the captured Mancer profile."""
+    values = [value * 100 for value in PROFILE_BLOCK_4[DPI_REPORT_START:DPI_REPORT_START + DPI_STAGE_COUNT]]
+    stored = _read_profile_state().get("dpi_stages")
+    if not isinstance(stored, list) or len(stored) != DPI_STAGE_COUNT:
+        return values
+    for value in stored:
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or not DPI_MIN <= value <= DPI_CAPTURE_MAX
+            or value % 100
+        ):
+            return values
+    return stored
+
+
+def dpi_stage_colors():
+    """Return the last locally sent RGB triplets, or the captured Mancer palette."""
+    colors = [
+        tuple(PROFILE_BLOCK_5[DPI_COLOR_REPORT_START + DPI_COLOR_REPORT_STRIDE * stage:
+                              DPI_COLOR_REPORT_START + DPI_COLOR_REPORT_STRIDE * stage + 3])
+        for stage in range(DPI_STAGE_COUNT)
+    ]
+    stored = _read_profile_state().get("dpi_colors")
+    if not isinstance(stored, list) or len(stored) != DPI_STAGE_COUNT:
+        return colors
+    try:
+        decoded = []
+        for value in stored:
+            if not isinstance(value, str):
+                return colors
+            value = value.removeprefix("#")
+            if len(value) != 6:
+                return colors
+            decoded.append(tuple(bytes.fromhex(value)))
+        return decoded
+    except ValueError:
+        return colors
+
+
+def _write_profile_state(state):
+    state = dict(state)
+    state["version"] = DPI_STATE_VERSION
+    path = _dpi_state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent,
+            prefix=".profile-", suffix=".tmp", delete=False,
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+            json.dump(state, temporary)
+            temporary.write("\n")
+        os.replace(temporary_path, path)
+    finally:
+        if temporary_path and temporary_path.exists():
+            temporary_path.unlink()
+
+
+def _save_device_profile(values, colors):
+    if len(values) != DPI_STAGE_COUNT:
+        raise ValueError("o perfil deve conter oito etapas de DPI")
+    if len(colors) != DPI_STAGE_COUNT:
+        raise ValueError("o perfil deve conter oito cores de DPI")
+    for value in values:
+        if not DPI_MIN <= value <= DPI_CAPTURE_MAX or value % 100:
+            raise ValueError("perfil local de DPI inválido")
+    validate_dpi_colors(dict(enumerate(colors)))
+
+    state = _read_profile_state()
+    state["dpi_stages"] = values
+    state["dpi_colors"] = ["#%02X%02X%02X" % color for color in colors]
+    _write_profile_state(state)
+
+
+def _save_last_effect(effect):
+    state = _read_profile_state()
+    state["last_effect"] = effect
+    _write_profile_state(state)
+
+
+def apply_effect(
+    nodes, effect, intensity=None, speed=None, dpi_settings=None,
+    dpi_color_settings=None,
+):
     control = nodes.get("control")
     profile = nodes.get("profile")
     if not control or not profile:
@@ -194,8 +368,18 @@ def apply_effect(nodes, effect, intensity=None, speed=None):
         raise RuntimeError("intensidade deve estar entre 0 e 255")
     if speed is not None and speed not in SPEED_FIELDS[effect]:
         raise RuntimeError(f"velocidade inválida para {effect}: {speed}")
+    validate_dpi_settings(dpi_settings)
+    validate_dpi_colors(dpi_color_settings)
     if effect != "wave" and effect not in EVOFOX_PREFIXES:
         raise RuntimeError(f"modo desconhecido: {effect}")
+
+    profile_state = _read_profile_state()
+    dpi_values = dpi_stage_values()
+    dpi_colors = dpi_stage_colors()
+    for stage, dpi in (dpi_settings or {}).items():
+        dpi_values[stage] = dpi
+    for stage, color in (dpi_color_settings or {}).items():
+        dpi_colors[stage] = tuple(color)
 
     fd_control = os.open(control, os.O_RDWR | os.O_NONBLOCK)
     try:
@@ -211,20 +395,35 @@ def apply_effect(nodes, effect, intensity=None, speed=None):
             )
             if effect in EVOFOX_PREFIXES:
                 block4[11:14] = bytes(EFFECT_FIELDS[effect])
+            block5 = bytearray(PROFILE_BLOCK_5)
+            if dpi_settings or dpi_color_settings or "dpi_stages" in profile_state or "dpi_colors" in profile_state:
+                for stage, dpi in enumerate(dpi_values):
+                    block4[DPI_REPORT_START + stage] = dpi // 100
+                for stage, color in enumerate(dpi_colors):
+                    start = DPI_COLOR_REPORT_START + DPI_COLOR_REPORT_STRIDE * stage
+                    block5[start:start + 3] = bytes(color)
 
             _set_feature(fd_control, prefix)
             _set_feature(fd_control, bytes.fromhex("01 aa 00 00 00 04 00 00"))
             _set_feature(fd_profile, block4)
             _set_feature(fd_control, bytes.fromhex("01 aa 00 00 00 05 00 00"))
-            _set_feature(fd_profile, PROFILE_BLOCK_5)
+            _set_feature(fd_profile, block5)
         finally:
             os.close(fd_profile)
     finally:
         os.close(fd_control)
 
+    try:
+        if dpi_settings or dpi_color_settings:
+            _save_device_profile(dpi_values, dpi_colors)
+        _save_last_effect(effect)
+    except OSError as exc:
+        return f"mouse atualizado, mas o estado local não foi salvo neste computador: {exc}"
+    return None
+
 
 def main():
-    parser = argparse.ArgumentParser(description="Controlador de iluminação do Mancer Lead C1 (04d9:a09e)")
+    parser = argparse.ArgumentParser(description="Controlador de iluminação e DPI do Mancer Lead C1 (04d9:a09e)")
     parser.add_argument("--describe", action="store_true", help="Mostra os relatórios HID disponíveis")
     parser.add_argument("--probe", action="store_true", help="Tenta as consultas GET observadas no app oficial")
     parser.add_argument(
@@ -242,9 +441,23 @@ def main():
         choices=("slow", "medium", "fast"),
         help="Velocidade de pulsação (breathing-dpi, cycle-breathing, neon e wave)",
     )
+    parser.add_argument(
+        "--dpi",
+        action="append",
+        type=parse_dpi_setting,
+        metavar="ETAPA=DPI",
+        help="Configura uma etapa de DPI (1 a 8; de 200 a 12400, em passos de 100)",
+    )
+    parser.add_argument(
+        "--dpi-color",
+        action="append",
+        type=parse_dpi_color,
+        metavar="ETAPA=#RRGGBB",
+        help="Configura a cor de um estágio DPI (1 a 8; visível no modo wave)",
+    )
     args = parser.parse_args()
-    if not (args.describe or args.probe or args.effect):
-        parser.error("informe --describe, --probe ou --effect")
+    if not (args.describe or args.probe or args.effect or args.dpi or args.dpi_color):
+        parser.error("informe --describe, --probe, --effect, --dpi ou --dpi-color")
 
     nodes = find_mouse_hidraw()
     if not nodes:
@@ -254,13 +467,30 @@ def main():
         cmd_describe(nodes)
     if args.probe:
         cmd_probe(nodes)
-    if args.effect:
+    if args.effect or args.dpi or args.dpi_color:
+        effect = args.effect or ("wave" if args.dpi_color else last_effect())
+        dpi_settings = dict(args.dpi or [])
+        dpi_color_settings = dict(args.dpi_color or [])
         try:
-            apply_effect(nodes, args.effect, args.intensity, args.speed)
+            warning = apply_effect(
+                nodes, effect, args.intensity, args.speed,
+                dpi_settings, dpi_color_settings,
+            )
         except (OSError, RuntimeError) as exc:
-            print(f"ERRO ao aplicar {args.effect}: {exc}", file=sys.stderr)
+            print(f"ERRO ao aplicar {effect}: {exc}", file=sys.stderr)
             return 2
-        print(f"Modo '{args.effect}' enviado usando a sequência capturada do configurador correspondente.")
+        print(f"Modo '{effect}' enviado usando a sequência capturada do configurador correspondente.")
+        if dpi_settings:
+            stages = ", ".join(f"{stage + 1}={dpi}" for stage, dpi in sorted(dpi_settings.items()))
+            print(f"Etapas DPI enviadas: {stages}.")
+        if dpi_color_settings:
+            colors = ", ".join(
+                f"{stage + 1}=#{color[0]:02X}{color[1]:02X}{color[2]:02X}"
+                for stage, color in sorted(dpi_color_settings.items())
+            )
+            print(f"Cores DPI enviadas: {colors}.")
+        if warning:
+            print(f"AVISO: {warning}")
     return 0
 
 

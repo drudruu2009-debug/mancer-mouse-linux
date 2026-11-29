@@ -109,9 +109,27 @@ O perfil Cycle Breathing usa o seletor EvoFox capturado (`01 AA 03 FD 02 00 01 0
 
 `standard` usa o seletor EvoFox DPI normally on (`01 AA 01 FD 00 00 01 03`) com os bytes Mancer `01 FF 02`; a luz ficou fixa. `off` usa o seletor EvoFox Off (`01 AA 00 FD 00 00 01 03`) com os bytes Mancer `00 00 00`; a luz apagou. Ambos preservam o bloco 5 Mancer e usam os comandos `./mancer_ctl.py --effect standard` e `./mancer_ctl.py --effect off`.
 
+## Níveis de DPI e cores por estágio
+
+### DPI
+
+O bloco 4 guarda oito bytes de DPI consecutivos, nos índices 25–32 do buffer de 65 bytes. O perfil capturado usa unidades de 100 DPI: o valor `08` na etapa 1 corresponde a 800 DPI. Enviei `0C` na mesma posição, mantendo os outros níveis, e o usuário confirmou que o cursor ficou mais rápido em 1200 DPI. Essa é a confirmação física do formato; os outros sete níveis ainda não foram comparados individualmente no mouse.
+
+O configurador oficial limita o controle a 200–12 400 DPI, em passos de 100. A captura do dispositivo contém `7E` em dois estágios (12 600 pela escala observada), acima desse limite. O app preserva esses bytes se os estágios não forem alterados, mas limita novos valores a 12 400 DPI.
+
+O GET continua retornando `EPIPE`, então não há leitura do perfil atual. Ao enviar mudanças de DPI ou cor, o controlador salva os oito valores e as oito cores em `~/.config/mancer-mouse-linux/profile.json` (ou em `$XDG_CONFIG_HOME/mancer-mouse-linux/profile.json`) para que a próxima escrita não reverta os outros estágios. Ele também guarda o último modo enviado, que o app restaura ao abrir. Mudanças feitas por outro programa não podem ser detectadas.
+
+### Cores por estágio
+
+O pacote oficial guarda as cores RGB dos oito estágios em `profile.bin`, a partir do offset `0xD0`, com quatro bytes por cor: R, G, B e um byte de preenchimento. O relatório HID do bloco 5 compacta os mesmos valores em tripletos consecutivos, começando no índice 25 do buffer de 65 bytes; a etapa `n` fica nos índices `25 + 3(n - 1)` até `27 + 3(n - 1)`.
+
+Confirmei o empacotamento na cópia isolada do configurador OEM, usando uma DLL de captura que não encaminha comandos ao mouse. Ao trocar a cor da etapa 1 para `#11C9ED`, o bloco 5 mudou os índices 25–27 para `11 C9 ED`, e `profile.bin` mudou em `0xD0–0xD2`. Na etapa 2, a cor `#214365` mudou os índices 28–30 e o offset `0xD4–0xD6`. O bloco 5 Mancer capturado já traz oito tripletos nesse formato: `#FF0000`, `#0000FF`, `#00FF00`, `#FFFF00`, `#FF00FF`, `#00FFFF`, `#FFFFFF` e `#FF8000`.
+
+O controlador aceita `--dpi-color ETAPA=#RRGGBB` e a janela DPI permite escolher a cor de cada estágio. No Lead C1 físico, a etapa 1 verde apareceu no modo Wave. A mesma cor ficou vermelha em Standard e DPI Breathing; por isso, o app seleciona Wave ao aplicar uma cor por estágio. Essa configuração é separada da paleta geral da página de iluminação, que não alterou os relatórios HID nas capturas anteriores. Os outros sete estágios ainda não foram confirmados fisicamente.
+
 ## O que foi validado
 
-O script encontra os dois nós HID e envia os relatórios com os comprimentos capturados. Os seletores EvoFox exatos funcionaram para os seis modos e tiveram confirmação visual do usuário. Os primeiros testes de Off e Standard com o prefixo Mancer não alteraram a luz; a primeira tentativa de Neon também falhou porque usou `FF` no seletor em vez do `FD` capturado. O retorno bem-sucedido do `ioctl` comprova o transporte USB; a observação do usuário confirma o efeito físico.
+O script encontra os dois nós HID e envia os relatórios com os comprimentos capturados. Os seletores EvoFox exatos funcionaram para os seis modos e tiveram confirmação visual do usuário. O retorno bem-sucedido do `ioctl` comprova o transporte USB; a observação do usuário confirma o efeito físico. A etapa 1 passou de 800 para 1200 DPI e o cursor ficou mais rápido. A cor verde da etapa 1 apareceu no modo Wave; em Standard, DPI Breathing, Cycle Breathing e Neon, permaneceu vermelha.
 
 ## Intensidade, velocidade e cor
 
@@ -128,7 +146,7 @@ O slider Pulsation altera o quinto byte. A captura isolada mostrou estas escalas
 
 `--speed slow|medium|fast` usa esses valores. A velocidade lenta e rápida foi comparada fisicamente em DPI Breathing e Neon; em ambos, o modo rápido pulsou mais depressa.
 
-Os campos de cor aceitaram valores RGB na interface, mas aplicar `255,0,0` e mover a paleta não alterou nenhum relatório HID capturado. O configurador salvou a seleção local, mas não enviou esses valores ao mouse. Portanto, o controle de cor personalizada continua sem um caminho conhecido neste protocolo.
+Na página de iluminação, os campos e a paleta RGB salvaram a escolha local, mas não mudaram os relatórios HID. Essa paleta geral continua sem um caminho conhecido. As cores dos níveis de DPI usam campos diferentes no bloco 5, descritos acima.
 
 O GET ainda retorna `EPIPE` nesta máquina. Essa consulta não é necessária para reproduzir os SET capturados. O código antigo de cifra V11 e os opcodes curtos `0x09`–`0x0C` foram removidos do caminho de escrita: não aparecem como protocolo confirmado nas capturas.
 
@@ -141,6 +159,8 @@ O GET ainda retorna `EPIPE` nesta máquina. Essa consulta não é necessária pa
 ./mancer_ctl.py --effect standard
 ./mancer_ctl.py --effect standard --intensity 128
 ./mancer_ctl.py --effect breathing-dpi --speed fast
+./mancer_ctl.py --dpi 1=1200
+./mancer_ctl.py --dpi-color "1=#00FF00"
 ./mancer_ctl.py --effect off
 ./mancer_ctl.py --effect breathing-dpi
 ./mancer_ctl.py --effect cycle-breathing
@@ -152,7 +172,7 @@ Todos os seis modos enviam a sequência de cinco chamadas descrita acima. O scri
 
 ## Lacunas restantes
 
-- Codificação dos controles de cor personalizados.
 - Semântica dos demais bytes do perfil e associação exata a opções avançadas.
 - Leitura de retorno do dispositivo; o GET ainda retorna `EPIPE` nesta máquina.
-- DPI, polling rate, macros e gravação de firmware não foram capturados nem implementados.
+- Confirmação física das cores dos sete estágios restantes e dos outros sete níveis de DPI.
+- Paleta geral de RGB, polling rate, macros e gravação de firmware.

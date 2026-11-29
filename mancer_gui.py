@@ -4,6 +4,7 @@
 import contextlib
 import io
 import tkinter as tk
+from tkinter import colorchooser
 
 import mancer_ctl
 
@@ -31,11 +32,13 @@ EFFECTS = {
 class MancerLightingApp:
     def __init__(self, root):
         self.root = root
-        self.effect = tk.StringVar(value="standard")
+        self.effect = tk.StringVar(value=mancer_ctl.last_effect())
         self.intensity = tk.IntVar(value=255)
         self.speed = tk.StringVar(value="medium")
+        self.dpi_color_values = list(mancer_ctl.dpi_stage_colors())
         self.effect_buttons = {}
         self.speed_buttons = {}
+        self.dpi_window = None
 
         root.title("Mancer Lead C1 — Controle Linux")
         root.geometry("1024x760")
@@ -106,8 +109,8 @@ class MancerLightingApp:
         )
         self.lighting_tab.grid(row=0, column=0, padx=(0, 8))
         self.dpi_tab = self._button(
-            nav, "DPI · em pesquisa", lambda: self._show_tab("dpi"),
-            bg=PANEL, fg=DISABLED, state="disabled", padx=16,
+            nav, "DPI", self._open_dpi_window,
+            bg=PANEL, fg=TEXT, active_bg=PANEL_ALT, padx=16,
         )
         self.dpi_tab.grid(row=0, column=1)
 
@@ -249,12 +252,12 @@ class MancerLightingApp:
         color_card = tk.Frame(controls, bg=PANEL_ALT, highlightbackground=LINE, highlightthickness=1)
         color_card.grid(row=2, column=0, sticky="ew")
         color_card.grid_columnconfigure(0, weight=1)
-        self._label(color_card, "COR PERSONALIZADA", size=9, color=DISABLED, weight="bold").grid(
+        self._label(color_card, "COR POR ESTÁGIO", size=9, color=TEXT, weight="bold").grid(
             row=0, column=0, sticky="w", padx=12, pady=(11, 5)
         )
         self._label(
             color_card,
-            "O launcher não envia RGB ao Lead C1 nas capturas. Este controle fica indisponível até o protocolo ser confirmado.",
+            "A troca de cor por estágio foi confirmada no Wave. Ao aplicar uma cor, o app ativa esse modo. A paleta geral continua sem comando RGB confirmado.",
             size=8,
             color=MUTED,
             wraplength=520,
@@ -316,7 +319,10 @@ class MancerLightingApp:
         half_w, half_h = 42 * scale, 65 * scale
         outline = "#555a53"
         fill = "#20231f"
-        lit = ACCENT if self.effect.get() != "off" and self.intensity.get() > 0 else "#3c403a"
+        if self.effect.get() == "wave" and self.intensity.get() > 0:
+            lit = self._format_rgb(self.dpi_color_values[0])
+        else:
+            lit = ACCENT if self.effect.get() != "off" and self.intensity.get() > 0 else "#3c403a"
         canvas.create_oval(cx - half_w, cy - half_h, cx + half_w, cy + half_h, fill=fill, outline=outline, width=2)
         canvas.create_rectangle(cx - 1, cy - half_h + 5, cx + 1, cy - 13 * scale, fill=outline, outline="")
         canvas.create_oval(cx - 6 * scale, cy - half_h + 13, cx + 6 * scale, cy - 25 * scale, fill="#393d37", outline=outline)
@@ -326,14 +332,242 @@ class MancerLightingApp:
         canvas.create_text(16, 14, anchor="nw", text="LEAD C1", fill=MUTED, font=(FONT, 8, "bold"))
         canvas.create_text(width - 16, 14, anchor="ne", text="PRÉVIA", fill=MUTED, font=(FONT, 8, "bold"))
 
-    def _show_tab(self, name):
-        if name == "dpi":
-            self.status_label.configure(
-                text="DPI ainda sem relatório decodificado; os controles não são enviados ao mouse.",
-                fg=MUTED,
+    def _show_tab(self, _name):
+        self.status_label.configure(text="Selecione um efeito e aplique no mouse.", fg=MUTED)
+
+    def _open_dpi_window(self):
+        if self.dpi_window and self.dpi_window.winfo_exists():
+            self.dpi_window.deiconify()
+            self.dpi_window.lift()
+            self.dpi_window.focus_force()
+            return
+
+        window = tk.Toplevel(self.root)
+        self.dpi_window = window
+        window.title("Mancer Lead C1 — Etapas de DPI")
+        window.geometry("760x670")
+        window.minsize(700, 620)
+        window.configure(bg=BG)
+        window.transient(self.root)
+        window.grid_columnconfigure(0, weight=1)
+        window.grid_rowconfigure(1, weight=1)
+        window.protocol("WM_DELETE_WINDOW", self._close_dpi_window)
+
+        header = tk.Frame(window, bg=BG, padx=26, pady=20)
+        header.grid(row=0, column=0, sticky="ew")
+        self._label(header, "Etapas de DPI", size=15, weight="bold").pack(anchor="w")
+        self._label(
+            header,
+            "Ajuste oito níveis de 200 a 12 400 DPI, em passos de 100, e escolha a cor por estágio. A etapa 1 mudou de cor no modo Wave; ao aplicar uma cor, o app seleciona Wave. Valores capturados acima do limite são mantidos se o estágio não for alterado. O mouse não devolve leitura do perfil.",
+            size=9,
+            color=MUTED,
+            wraplength=700,
+            justify="left",
+        ).pack(anchor="w", pady=(6, 0))
+
+        panel = self._panel(window, row=1, column=0, sticky="nsew", padx=26, pady=(0, 16))
+        panel.grid_columnconfigure(0, weight=1)
+        self.dpi_touched = set()
+        self.dpi_color_touched = set()
+        self.dpi_vars = []
+        self.dpi_labels = []
+        self.dpi_color_values = list(mancer_ctl.dpi_stage_colors())
+        self.dpi_color_buttons = []
+        for stage, raw_value in enumerate(mancer_ctl.dpi_stage_values()):
+            value = min(mancer_ctl.DPI_MAX, max(mancer_ctl.DPI_MIN, raw_value))
+            variable = tk.StringVar(value=str(value))
+            self.dpi_vars.append(variable)
+            row = tk.Frame(panel, bg=PANEL, padx=18, pady=5)
+            row.grid(row=stage, column=0, sticky="ew")
+            row.grid_columnconfigure(1, weight=1)
+            self._label(row, f"ETAPA {stage + 1}", size=9, color=MUTED, weight="bold").grid(
+                row=0, column=0, sticky="w", padx=(0, 16)
             )
+            scale = tk.Scale(
+                row,
+                from_=mancer_ctl.DPI_MIN,
+                to=mancer_ctl.DPI_MAX,
+                orient="horizontal",
+                variable=variable,
+                showvalue=False,
+                resolution=100,
+                sliderlength=16,
+                width=5,
+                bd=0,
+                highlightthickness=0,
+                troughcolor=LINE,
+                bg=PANEL,
+                fg=TEXT,
+                activebackground=ACCENT,
+                sliderrelief="flat",
+                relief="flat",
+            )
+            scale.grid(row=0, column=1, sticky="ew")
+            label = self._label(row, f"{value:,} DPI".replace(",", " "), size=9, color=TEXT, weight="bold")
+            label.grid(row=0, column=2, sticky="e", padx=(14, 0))
+            self.dpi_labels.append(label)
+            value_entry = tk.Spinbox(
+                row,
+                from_=mancer_ctl.DPI_MIN,
+                to=mancer_ctl.DPI_MAX,
+                increment=100,
+                textvariable=variable,
+                command=lambda index=stage: self._on_dpi_change(
+                    index, self.dpi_vars[index].get()
+                ),
+                width=7,
+                justify="right",
+                bg=BG,
+                fg=TEXT,
+                buttonbackground=PANEL_ALT,
+                insertbackground=TEXT,
+                relief="flat",
+                bd=0,
+                highlightthickness=1,
+                highlightbackground=LINE,
+                highlightcolor=ACCENT,
+                font=(FONT, 9),
+            )
+            value_entry.grid(row=0, column=3, sticky="e", padx=(14, 0))
+            color = self._format_rgb(self.dpi_color_values[stage])
+            color_button = tk.Button(
+                row,
+                text="Cor",
+                command=lambda index=stage: self._choose_dpi_color(index, window),
+                bg=color,
+                fg=BG if sum(self.dpi_color_values[stage]) > 380 else TEXT,
+                activebackground=color,
+                activeforeground=TEXT,
+                relief="flat",
+                bd=0,
+                highlightthickness=1,
+                highlightbackground=LINE,
+                padx=8,
+                pady=4,
+                cursor="hand2",
+                font=(FONT, 8),
+            )
+            color_button.grid(row=0, column=4, sticky="e", padx=(12, 0))
+            self.dpi_color_buttons.append(color_button)
+            variable.trace_add(
+                "write",
+                lambda *_args, index=stage: self._on_dpi_change(
+                    index, self.dpi_vars[index].get()
+                ),
+            )
+
+        footer = tk.Frame(window, bg=BG, padx=26, pady=16)
+        footer.grid(row=2, column=0, sticky="ew")
+        footer.grid_columnconfigure(0, weight=1)
+        self.dpi_status = self._label(footer, "Altere o DPI ou a cor de uma etapa.", size=9, color=MUTED)
+        self.dpi_status.grid(row=0, column=0, sticky="w")
+        self._button(
+            footer, "APLICAR", lambda: self._apply_dpi(window),
+            bg=ACCENT, fg=BG, active_bg="#ff665d", active_fg=BG, padx=20, pady=10,
+        ).grid(row=0, column=1, sticky="e")
+
+    @staticmethod
+    def _format_rgb(color):
+        return "#%02X%02X%02X" % tuple(color)
+
+    def _choose_dpi_color(self, stage, window):
+        selected, color_hex = colorchooser.askcolor(
+            color=self._format_rgb(self.dpi_color_values[stage]),
+            parent=window,
+            title=f"Cor da etapa {stage + 1}",
+        )
+        if not color_hex or not selected:
+            return
+        self.dpi_color_values[stage] = tuple(round(channel) for channel in selected)
+        color = self._format_rgb(self.dpi_color_values[stage])
+        self.dpi_color_buttons[stage].configure(
+            bg=color,
+            fg=BG if sum(self.dpi_color_values[stage]) > 380 else TEXT,
+            activebackground=color,
+        )
+        self.dpi_color_touched.add(stage)
+        self._draw_mouse()
+        self.dpi_status.configure(
+            text=f"Cor da etapa {stage + 1} pronta para aplicar.",
+            fg=ACCENT,
+        )
+
+    def _on_dpi_change(self, stage, value):
+        try:
+            dpi = int(float(value))
+        except (TypeError, ValueError):
+            self.dpi_status.configure(text="Digite um valor de DPI válido.", fg="#ff665c")
+            return
+        if not mancer_ctl.DPI_MIN <= dpi <= mancer_ctl.DPI_MAX or dpi % 100:
+            self.dpi_status.configure(
+                text="Use de 200 a 12 400 DPI, em passos de 100.", fg="#ff665c"
+            )
+            return
+        self.dpi_touched.add(stage)
+        self.dpi_labels[stage].configure(text=f"{dpi:,} DPI".replace(",", " "))
+        self.dpi_status.configure(
+            text=f"Etapa {stage + 1} pronta para aplicar.",
+            fg=ACCENT,
+        )
+
+    def _close_dpi_window(self):
+        if self.dpi_window and self.dpi_window.winfo_exists():
+            self.dpi_window.destroy()
+        self.dpi_window = None
+
+    def _apply_dpi(self, window):
+        try:
+            settings = {
+                stage: int(self.dpi_vars[stage].get())
+                for stage in self.dpi_touched
+            }
+            colors = {
+                stage: self.dpi_color_values[stage]
+                for stage in self.dpi_color_touched
+            }
+            if not settings and not colors:
+                self.dpi_status.configure(text="Altere o DPI ou a cor antes de aplicar.", fg=MUTED)
+                return
+            mancer_ctl.validate_dpi_settings(settings)
+            mancer_ctl.validate_dpi_colors(colors)
+            effect = self.effect.get()
+            if colors and effect != "wave":
+                effect = "wave"
+                self.effect.set(effect)
+                self._update_controls()
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                warning = mancer_ctl.apply_effect(
+                    mancer_ctl.find_mouse_hidraw(),
+                    effect,
+                    self.intensity.get() if effect in mancer_ctl.INTENSITY_EFFECTS else None,
+                    self.speed.get() if effect in mancer_ctl.SPEED_FIELDS else None,
+                    settings,
+                    colors,
+                )
+        except (OSError, RuntimeError, ValueError) as exc:
+            self.dpi_status.configure(text=f"Falha ao aplicar: {exc}", fg="#ff665c")
+            self._refresh_device()
+            return
+
+        applied = []
+        if settings:
+            applied.append(", ".join(f"{stage + 1}: {dpi} DPI" for stage, dpi in sorted(settings.items())))
+        if colors:
+            applied.append(", ".join(
+                f"etapa {stage + 1} {self._format_rgb(color)}"
+                for stage, color in sorted(colors.items())
+            ))
+        if warning:
+            self.dpi_status.configure(text=warning, fg="#ffb800")
         else:
-            self.status_label.configure(text="Selecione um efeito e aplique no mouse.", fg=MUTED)
+            self.dpi_status.configure(
+                text=f"Enviado em {EFFECTS[effect][0]}: {'; '.join(applied)}. Confira no mouse; ele não retorna a leitura.",
+                fg=ACCENT,
+            )
+        self.dpi_touched.clear()
+        self.dpi_color_touched.clear()
+        self._refresh_device()
 
     def _refresh_device(self):
         nodes = mancer_ctl.find_mouse_hidraw()

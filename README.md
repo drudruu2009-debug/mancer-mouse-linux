@@ -2,11 +2,13 @@
 
 Controlador Linux para o Mancer Lead C1 RGB (`MCR-LDC1-RGB01`). O CLI e o app desktop combinam os seletores do EvoFox com os dados de perfil do Mancer. Os seis modos de iluminação tiveram resposta visual confirmada neste mouse.
 
+O launcher também ajusta os oito níveis de DPI e a cor RGB de cada estágio. No mouse, a etapa 1 passou de 800 para 1200 DPI e deixou o cursor mais rápido. A cor verde da etapa 1 também apareceu no modo Wave; nos modos Fixo e Pulsação DPI, ela continuou vermelha.
+
 ## Progresso do projeto
 
-**Progresso geral: 88%** (87,5% pela soma ponderada, arredondado).
+**Progresso geral: 92%** (92,2% pela soma ponderada, arredondado).
 
-`█████████████████▌░░` 88%
+`██████████████████▍░` 92%
 
 O total é calculado pela contribuição de cada etapa: peso no projeto × percentual concluído. Assim, os avanços menores atualizam a barra geral.
 
@@ -16,8 +18,10 @@ O total é calculado pela contribuição de cada etapa: peso no projeto × perce
 | Captura do configurador oficial e decodificação dos relatórios | 25% | 100% | 25 pp |
 | Controlador Linux para os seis modos de iluminação | 25% | 100% | 25 pp |
 | Replay no mouse físico | 15% | 100% | 15 pp |
-| Investigação de RGB personalizado e escala dos sliders | 10% | 75% | 7,5 pp |
-| DPI, macros e polling rate | 10% | 0% | 0 pp |
+| Cores RGB por estágio | 8% | 90% | 7,2 pp |
+| Paleta geral de RGB | 2% | 75% | 1,5 pp |
+| Oito níveis de DPI | 7% | 50% | 3,5 pp |
+| Macros e polling rate | 3% | 0% | 0 pp |
 
 Os seis modos tiveram confirmação visual no Lead C1: Off apagou a luz; Standard deixou o LED fixo; DPI Breathing pulsou; Cycle Breathing alternou as cores; Neon e Wave também mudaram a iluminação. Os detalhes e os limites do protocolo estão em [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
 
@@ -33,6 +37,10 @@ Ela usa Tkinter, que acompanha o Python. Em Debian e Ubuntu, instale `python3-tk
 A tela reúne efeitos, brilho e velocidade num visual inspirado no launcher da Mancer. A prévia é ilustrativa: o protocolo atual não permite ler o estado do LED.
 
 ![Interface do Mancer Light Control](docs/mancer-gui.png)
+
+Na aba DPI, cada estágio tem um controle numérico, um slider e um seletor de cor:
+
+![Controles de DPI e cores por estágio](docs/mancer-dpi.png)
 
 Se preferir, use o terminal:
 
@@ -50,9 +58,13 @@ Os seis comandos usam seletores capturados do EvoFox Ghost Air e os dados de per
 ```bash
 ./mancer_ctl.py --effect standard --intensity 128
 ./mancer_ctl.py --effect breathing-dpi --speed slow
+./mancer_ctl.py --dpi 1=1200 --dpi 2=1600
+./mancer_ctl.py --dpi-color "1=#00FF00"
 ```
 
-A intensidade 128 ficou visivelmente mais fraca que 255. A mudança de velocidade de lenta para rápida foi confirmada fisicamente em DPI Breathing e Neon. Os controles RGB do configurador não alteraram os relatórios capturados; por isso, a interface informa que a cor personalizada ainda não está disponível. O protocolo de DPI também segue em investigação e não é apresentado como um controle funcional. A implementação envia cinco relatórios Feature: os de 8 bytes pela interface 1 e os de 65 bytes pela interface 0.
+A intensidade 128 ficou visivelmente mais fraca que 255. A mudança de velocidade de lenta para rápida foi confirmada em DPI Breathing e Neon. O comando `--dpi` aceita as etapas de 1 a 8, entre 200 e 12 400 DPI, em passos de 100. `--dpi-color` usa `ETAPA=#RRGGBB`; sem `--effect`, ele aplica o modo Wave, no qual a mudança de cor da etapa 1 foi confirmada. Se você usar apenas `--dpi`, o controlador mantém o último modo aplicado.
+
+O app guarda localmente os valores de DPI, as cores e o último modo enviado em `~/.config/mancer-mouse-linux/profile.json` (ou no diretório definido por `XDG_CONFIG_HOME`). O mouse retorna `EPIPE` nas consultas de leitura, então a tela não consegue detectar alterações feitas por outro programa. As cores por estágio já estão no painel de DPI; a paleta geral continua sem um comando RGB confirmado. A implementação envia cinco relatórios Feature: os de 8 bytes pela interface 1 e os de 65 bytes pela interface 0.
 
 ## Requisitos e permissões
 
@@ -82,7 +94,7 @@ O GET pode retornar `EPIPE` neste dispositivo; os modos de iluminação usam a s
 
 A captura mostrou os bytes enviados pelo configurador Mancer para Off, Standard, Breathing DPI, Cycle Breathing e Neon. Registrei os seis seletores do EvoFox em uma sessão isolada e confirmei a resposta física dos seis modos ao combiná-los com os dados Mancer. A documentação do protocolo e os limites conhecidos estão em [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
 
-Os seis modos e as escalas de intensidade e velocidade já estão mapeados. O app não enviou valores RGB personalizados nos testes de paleta e dos campos R/G/B; DPI, macros e polling rate seguem sem protocolo decodificado. O controlador não usa a hipótese antiga da cifra V11.
+Os seis modos, as escalas de intensidade e velocidade, os níveis de DPI e as cores por estágio estão mapeados. A etapa 1 de DPI ficou mais rápida em 1200 DPI, e a cor verde da etapa 1 apareceu no modo Wave. As cores por estágio não mudaram o LED nos modos Fixo e Pulsação DPI; a paleta geral também não alterou os relatórios nas capturas. Macros e polling rate seguem sem protocolo decodificado. O controlador não usa a hipótese antiga da cifra V11.
 
 ## Licença
 
