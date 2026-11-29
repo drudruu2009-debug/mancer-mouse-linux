@@ -28,6 +28,29 @@ EFFECTS = {
     "wave": ("Wave", "Efeito Wave"),
 }
 
+BUTTON_ACTION_LABELS = {
+    "off": "Desativado",
+    "left-click": "Clique esquerdo",
+    "right-click": "Clique direito",
+    "middle-click": "Clique do meio",
+    "backward": "Voltar",
+    "forward": "Avançar",
+    "scroll-up": "Rolar para cima",
+    "scroll-down": "Rolar para baixo",
+    "dpi-cycle": "Alternar DPI",
+    "dpi-up": "Aumentar DPI",
+    "dpi-down": "Diminuir DPI",
+    "light-mode-switch": "Trocar modo de luz",
+}
+BUTTON_POSITIONS = {
+    2: "Botão direito",
+    3: "Clique da rodinha",
+    4: "Lateral · voltar",
+    5: "Lateral · avançar",
+    6: "DPI",
+    7: "Iluminação",
+}
+
 
 class MancerLightingApp:
     def __init__(self, root):
@@ -39,6 +62,7 @@ class MancerLightingApp:
         self.effect_buttons = {}
         self.speed_buttons = {}
         self.dpi_window = None
+        self.mapper_window = None
 
         root.title("Mancer Lead C1 — Controle Linux")
         root.geometry("1024x760")
@@ -113,6 +137,11 @@ class MancerLightingApp:
             bg=PANEL, fg=TEXT, active_bg=PANEL_ALT, padx=16,
         )
         self.dpi_tab.grid(row=0, column=1)
+        self.button_tab = self._button(
+            nav, "Botões", self._open_button_mapper,
+            bg=PANEL, fg=TEXT, active_bg=PANEL_ALT, padx=16,
+        )
+        self.button_tab.grid(row=0, column=2, padx=(8, 0))
 
         self.body = tk.Frame(self.root, bg=BG, padx=28)
         self.body.grid(row=1, column=0, sticky="nsew")
@@ -514,6 +543,183 @@ class MancerLightingApp:
         if self.dpi_window and self.dpi_window.winfo_exists():
             self.dpi_window.destroy()
         self.dpi_window = None
+
+    def _open_button_mapper(self):
+        if self.mapper_window and self.mapper_window.winfo_exists():
+            self.mapper_window.deiconify()
+            self.mapper_window.lift()
+            self.mapper_window.focus_force()
+            return
+
+        window = tk.Toplevel(self.root)
+        self.mapper_window = window
+        window.title("Mancer Lead C1 — Mapeamento de botões")
+        window.geometry("760x600")
+        window.minsize(700, 540)
+        window.configure(bg=BG)
+        window.transient(self.root)
+        window.grid_columnconfigure(0, weight=1)
+        window.protocol("WM_DELETE_WINDOW", self._close_button_mapper)
+
+        header = tk.Frame(window, bg=BG, padx=26, pady=20)
+        header.grid(row=0, column=0, sticky="ew")
+        self._label(header, "Mapeamento de botões", size=15, weight="bold").pack(anchor="w")
+        self._label(
+            header,
+            (
+                "Escolha a função dos botões 2 a 7. O botão 1 fica como clique esquerdo. "
+                "A lista traz os códigos confirmados no protocolo HID; ao aplicar, o efeito "
+                "selecionado no painel principal também é reenviado."
+            ),
+            size=9,
+            color=MUTED,
+            wraplength=700,
+            justify="left",
+        ).pack(anchor="w", pady=(6, 0))
+
+        panel = self._panel(window, row=1, column=0, sticky="nsew", padx=26, pady=(0, 14))
+        panel.grid_columnconfigure(2, weight=1)
+
+        fixed = tk.Frame(panel, bg=PANEL_ALT, padx=16, pady=11)
+        fixed.grid(row=0, column=0, columnspan=3, sticky="ew", padx=12, pady=(12, 6))
+        self._label(fixed, "BOTÃO 1", size=9, color=MUTED, weight="bold").grid(
+            row=0, column=0, sticky="w", padx=(0, 18)
+        )
+        self._label(fixed, "Clique esquerdo", size=10).grid(row=0, column=1, sticky="w")
+        self._label(fixed, "FIXO", size=8, color=ACCENT, weight="bold").grid(
+            row=0, column=2, sticky="e", padx=(20, 0)
+        )
+        fixed.grid_columnconfigure(2, weight=1)
+
+        self.button_values = list(mancer_ctl.button_mappings())
+        self.button_touched = set()
+        self.button_vars = {}
+        for stage, button_number in enumerate(range(2, 8)):
+            row = tk.Frame(panel, bg=PANEL, padx=16, pady=6)
+            row.grid(row=stage + 1, column=0, columnspan=3, sticky="ew", padx=12)
+            row.grid_columnconfigure(2, weight=1)
+            self._label(row, f"BOTÃO {button_number}", size=9, color=MUTED, weight="bold").grid(
+                row=0, column=0, sticky="w", padx=(0, 18)
+            )
+            self._label(row, BUTTON_POSITIONS[button_number], size=9).grid(
+                row=0, column=1, sticky="w", padx=(0, 14)
+            )
+            variable = tk.StringVar(value=f"{BUTTON_ACTION_LABELS[self.button_values[stage]]}  ▾")
+            self.button_vars[stage] = variable
+            menu = tk.Menu(
+                row,
+                tearoff=0,
+                bg=PANEL_ALT,
+                fg=TEXT,
+                activebackground=ACCENT,
+                activeforeground=BG,
+                font=(FONT, 9),
+            )
+            for action, label in BUTTON_ACTION_LABELS.items():
+                menu.add_command(
+                    label=label,
+                    command=lambda index=stage, selected=action: self._select_button_action(
+                        index, selected
+                    ),
+                )
+            selector = tk.Menubutton(
+                row,
+                textvariable=variable,
+                menu=menu,
+                bg=BG,
+                fg=TEXT,
+                activebackground=PANEL_ALT,
+                activeforeground=TEXT,
+                relief="flat",
+                bd=0,
+                highlightthickness=1,
+                highlightbackground=LINE,
+                padx=12,
+                pady=8,
+                anchor="w",
+                font=(FONT, 9),
+                cursor="hand2",
+            )
+            selector.grid(row=0, column=2, sticky="ew")
+
+        footer = tk.Frame(window, bg=BG, padx=26, pady=16)
+        footer.grid(row=2, column=0, sticky="ew")
+        footer.grid_columnconfigure(0, weight=1)
+        self.button_status = self._label(
+            footer, "Altere uma função e aplique no mouse.", size=9, color=MUTED
+        )
+        self.button_status.grid(row=0, column=0, sticky="w")
+        self._button(
+            footer, "PADRÃO", self._restore_button_defaults,
+            bg=PANEL, fg=TEXT, active_bg=PANEL_ALT, padx=14, pady=10,
+        ).grid(row=0, column=1, padx=(8, 8), sticky="e")
+        self._button(
+            footer, "APLICAR", lambda: self._apply_button_mappings(window),
+            bg=ACCENT, fg=BG, active_bg="#ff665d", active_fg=BG, padx=20, pady=10,
+        ).grid(row=0, column=2, sticky="e")
+
+    def _select_button_action(self, button, action):
+        self.button_values[button] = action
+        self.button_vars[button].set(f"{BUTTON_ACTION_LABELS[action]}  ▾")
+        self.button_touched.add(button)
+        self.button_status.configure(
+            text=f"Botão {button + 2}: {BUTTON_ACTION_LABELS[action]} pronto para aplicar.",
+            fg=ACCENT,
+        )
+
+    def _restore_button_defaults(self):
+        self.button_values = mancer_ctl.BUTTON_DEFAULTS.copy()
+        self.button_touched = set(range(mancer_ctl.BUTTON_COUNT))
+        for button, action in enumerate(self.button_values):
+            self.button_vars[button].set(f"{BUTTON_ACTION_LABELS[action]}  ▾")
+        self.button_status.configure(
+            text="Funções originais selecionadas. Aplique para restaurar no mouse.",
+            fg=ACCENT,
+        )
+
+    def _close_button_mapper(self):
+        if self.mapper_window and self.mapper_window.winfo_exists():
+            self.mapper_window.destroy()
+        self.mapper_window = None
+
+    def _apply_button_mappings(self, _window):
+        settings = {
+            button: self.button_values[button]
+            for button in self.button_touched
+        }
+        if not settings:
+            self.button_status.configure(text="Escolha uma função antes de aplicar.", fg=MUTED)
+            return
+        effect = self.effect.get()
+        try:
+            mancer_ctl.validate_button_settings(settings)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                warning = mancer_ctl.apply_effect(
+                    mancer_ctl.find_mouse_hidraw(),
+                    effect,
+                    self.intensity.get() if effect in mancer_ctl.INTENSITY_EFFECTS else None,
+                    self.speed.get() if effect in mancer_ctl.SPEED_FIELDS else None,
+                    button_settings=settings,
+                )
+        except (OSError, RuntimeError, ValueError) as exc:
+            self.button_status.configure(text=f"Falha ao aplicar: {exc}", fg="#ff665c")
+            self._refresh_device()
+            return
+
+        applied = ", ".join(
+            f"{button + 2}: {BUTTON_ACTION_LABELS[action]}"
+            for button, action in sorted(settings.items())
+        )
+        if warning:
+            self.button_status.configure(text=warning, fg="#ffb800")
+        else:
+            self.button_status.configure(
+                text=f"Enviado: {applied}. O clique esquerdo permanece fixo.",
+                fg=ACCENT,
+            )
+        self.button_touched.clear()
+        self._refresh_device()
 
     def _apply_dpi(self, window):
         try:

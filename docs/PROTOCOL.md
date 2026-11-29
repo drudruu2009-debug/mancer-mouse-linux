@@ -20,6 +20,33 @@ O pacote ZIP usado tem SHA-256 `767f14a7996b64be673d7e19e784f6591dc7d46f6865f8a1
 - Interface 1: Feature Report com ID `01` e 7 bytes de payload, total de 8 bytes no buffer `hidraw`.
 - Nos testes deste computador, `input0` mapeou para `/dev/hidraw0` e `input1` para `/dev/hidraw1`. O script encontra as interfaces pelo VID/PID e pelo caminho do input, sem depender desses números.
 
+## Remapeamento de botões
+
+As funções ficam no bloco 4, em pares de bytes do buffer de 65 bytes. O clique esquerdo ocupa os índices 33–34; o configurador oficial o bloqueia e o mapeador mantém essa proteção. Os botões 2–7 ocupam os índices 35–46, dois bytes por botão:
+
+| Botão | Posição | Índices no buffer | Função original |
+|---:|---|---:|---|
+| 1 | Clique esquerdo | 33–34 | Fixo (`F0 00`) |
+| 2 | Botão direito | 35–36 | Clique direito (`F1 00`) |
+| 3 | Rodinha | 37–38 | Clique do meio (`F2 00`) |
+| 4 | Lateral, voltar | 39–40 | Voltar (`F3 00`) |
+| 5 | Lateral, avançar | 41–42 | Avançar (`F4 00`) |
+| 6 | DPI | 43–44 | Alternar DPI (`05 03`) |
+| 7 | Iluminação | 45–46 | Trocar modo de luz (`0A 03`) |
+
+Os códigos foram registrados ao escolher cada função no configurador oficial isolado. O bloco 5 não contém o mapa de botões; ele guarda os dados do perfil, incluindo as cores dos estágios DPI.
+
+| Função | Código | Função | Código |
+|---|---|---|---|
+| Desativado | `00 00` | Clique esquerdo | `F0 00` |
+| Clique direito | `F1 00` | Clique do meio | `F2 00` |
+| Voltar | `F3 00` | Avançar | `F4 00` |
+| Rolar para cima | `E8 00` | Rolar para baixo | `E9 00` |
+| Alternar DPI | `05 03` | Aumentar DPI | `03 03` |
+| Diminuir DPI | `04 03` | Trocar modo de luz | `0A 03` |
+
+O app e o CLI podem remapear os botões 2–7. No Lead C1, atribuir `Aumentar DPI` (`03 03`) ao botão 7 deixou o cursor mais rápido. Depois do teste, restaurei `Trocar modo de luz` (`0A 03`) nesse botão. As funções de teclado, macros e atalhos exibidas em outros menus do programa oficial ainda não estão incluídas: não temos uma captura confiável de seus códigos. O controlador reaplica o mapa salvo ao trocar de efeito, para que os dados do Wave não troquem silenciosamente as funções dos botões laterais.
+
 ## Sequência de gravação observada
 
 Cada clique em Apply gerou sete chamadas SET, sempre nesta ordem:
@@ -34,7 +61,7 @@ Cada clique em Apply gerou sete chamadas SET, sempre nesta ordem:
 | Seleção do bloco 5 | 1 | 8 | `01 AA CC EE DD 05 00 00` |
 | Dados do bloco 5 | 0 | 65 | Tabela capturada, igual nos cinco modos testados |
 
-O Report ID inicial dos blocos 4 e 5 é `00`. As tabelas completas usadas pelo controlador estão em `mancer_ctl.py`. O programa preserva os bytes observados e troca apenas os três bytes do modo no bloco 4.
+O Report ID inicial dos blocos 4 e 5 é `00`. As tabelas completas usadas pelo controlador estão em `mancer_ctl.py`. O programa parte dos dados capturados e altera os campos necessários para o modo, DPI e mapa de botões escolhidos; os demais bytes são preservados.
 
 ## Modos vistos no aplicativo
 
@@ -81,7 +108,7 @@ O seletor `DPI normally on` (`01 AA 01 FD 00 00 01 03`) com os bytes Standard do
 
 ## Perfil Wave reproduzido
 
-Após a captura, enviei ao Lead C1 a sequência Wave do EvoFox, mantendo o bloco 5 (mapeamento de botões) capturado do Mancer:
+Após a captura, enviei ao Lead C1 a sequência Wave do EvoFox, mantendo os dados do bloco 5 capturados do Mancer:
 
 | Etapa | Interface | Comprimento | Conteúdo |
 |---|---|---:|---|
@@ -89,7 +116,7 @@ Após a captura, enviei ao Lead C1 a sequência Wave do EvoFox, mantendo o bloco
 | Seleção do bloco 4 | 1 | 8 | `01 AA 00 00 00 04 00 00` |
 | Perfil Wave | 0 | 65 | `WAVE_PROFILE_BLOCK_4` em `mancer_ctl.py` |
 | Seleção do bloco 5 | 1 | 8 | `01 AA 00 00 00 05 00 00` |
-| Mapeamento de botões | 0 | 65 | `PROFILE_BLOCK_5` do Mancer |
+| Dados do perfil (bloco 5) | 0 | 65 | `PROFILE_BLOCK_5` do Mancer |
 
 O resultado visual confirmou o efeito Wave nesta unidade; isso não confirma RGB personalizado nem os outros modos do Mancer. O comando correspondente é `./mancer_ctl.py --effect wave`.
 
@@ -117,7 +144,7 @@ O bloco 4 guarda oito bytes de DPI consecutivos, nos índices 25–32 do buffer 
 
 O configurador oficial limita o controle a 200–12 400 DPI, em passos de 100. A captura do dispositivo contém `7E` em dois estágios (12 600 pela escala observada), acima desse limite. O app preserva esses bytes se os estágios não forem alterados, mas limita novos valores a 12 400 DPI.
 
-O GET continua retornando `EPIPE`, então não há leitura do perfil atual. Ao enviar mudanças de DPI ou cor, o controlador salva os oito valores e as oito cores em `~/.config/mancer-mouse-linux/profile.json` (ou em `$XDG_CONFIG_HOME/mancer-mouse-linux/profile.json`) para que a próxima escrita não reverta os outros estágios. Ele também guarda o último modo enviado, que o app restaura ao abrir. Mudanças feitas por outro programa não podem ser detectadas.
+O GET continua retornando `EPIPE`, então não há leitura do perfil atual. O controlador salva DPI, cores e mapa de botões em `~/.config/mancer-mouse-linux/profile.json` (ou em `$XDG_CONFIG_HOME/mancer-mouse-linux/profile.json`) para que a próxima gravação não reverta os outros ajustes. Ele também guarda o último modo enviado, que o app restaura ao abrir. Mudanças feitas por outro programa não podem ser detectadas.
 
 ### Cores por estágio
 
@@ -129,7 +156,7 @@ O controlador aceita `--dpi-color ETAPA=#RRGGBB` e a janela DPI permite escolher
 
 ## O que foi validado
 
-O script encontra os dois nós HID e envia os relatórios com os comprimentos capturados. Os seletores EvoFox exatos funcionaram para os seis modos e tiveram confirmação visual do usuário. O retorno bem-sucedido do `ioctl` comprova o transporte USB; a observação do usuário confirma o efeito físico. A etapa 1 passou de 800 para 1200 DPI e o cursor ficou mais rápido. A cor verde da etapa 1 apareceu no modo Wave; em Standard, DPI Breathing, Cycle Breathing e Neon, permaneceu vermelha.
+O script encontra os dois nós HID e envia os relatórios com os comprimentos capturados. Os seletores EvoFox exatos funcionaram para os seis modos e tiveram confirmação visual do usuário. O retorno bem-sucedido do `ioctl` comprova o transporte USB; a observação do usuário confirma o efeito físico. A etapa 1 passou de 800 para 1200 DPI e o cursor ficou mais rápido. A cor verde da etapa 1 apareceu no modo Wave; em Standard, DPI Breathing, Cycle Breathing e Neon, permaneceu vermelha. Os códigos de remapeamento foram capturados no configurador isolado, e o envio foi confirmado no mouse com o botão 7 configurado para Aumentar DPI. As demais ações ainda precisam de confirmação física individual.
 
 ## Intensidade, velocidade e cor
 
@@ -161,6 +188,7 @@ O GET ainda retorna `EPIPE` nesta máquina. Essa consulta não é necessária pa
 ./mancer_ctl.py --effect breathing-dpi --speed fast
 ./mancer_ctl.py --dpi 1=1200
 ./mancer_ctl.py --dpi-color "1=#00FF00"
+./mancer_ctl.py --button 6=scroll-up --button 7=dpi-down
 ./mancer_ctl.py --effect off
 ./mancer_ctl.py --effect breathing-dpi
 ./mancer_ctl.py --effect cycle-breathing
@@ -174,5 +202,5 @@ Todos os seis modos enviam a sequência de cinco chamadas descrita acima. O scri
 
 - Semântica dos demais bytes do perfil e associação exata a opções avançadas.
 - Leitura de retorno do dispositivo; o GET ainda retorna `EPIPE` nesta máquina.
-- Confirmação física das cores dos sete estágios restantes e dos outros sete níveis de DPI.
+- Confirmação física das cores dos sete estágios restantes, dos outros sete níveis de DPI e das demais ações de remapeamento.
 - Paleta geral de RGB, polling rate, macros e gravação de firmware.
